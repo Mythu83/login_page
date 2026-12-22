@@ -18,7 +18,23 @@ const permissions: Record<Role, Module[]> = {
   Finance: ['Overview', 'Budget'],
 }
 
-const sampleProjects = [
+type Project = {
+  code: string; name: string; status: string; progress: number; due: string
+  color: string; spent: number; budget: number
+  team?: string; lead?: string; members?: string[]
+}
+
+const emptyProject = { team: '', lead: '', name: '', due: '', members: '' }
+
+const projectFields: { key: keyof typeof emptyProject; label: string; type?: string; hint?: string }[] = [
+  { key: 'team', label: 'Team name' },
+  { key: 'lead', label: 'Team lead' },
+  { key: 'name', label: 'Project title' },
+  { key: 'due', label: 'Due date', type: 'date' },
+  { key: 'members', label: 'Assigned to', hint: 'Names separated by commas' },
+]
+
+const sampleProjects: Project[] = [
   { code: 'NS-101', name: 'Website redesign', status: 'On track', progress: 72, due: 'Jan 15', color: 'bg-emerald-500', spent: 42500, budget: 60000 },
   { code: 'NS-102', name: 'Mobile app', status: 'At risk', progress: 48, due: 'Feb 2', color: 'bg-amber-500', spent: 31800, budget: 50000 },
   { code: 'NS-103', name: 'Brand refresh', status: 'On track', progress: 85, due: 'Jan 8', color: 'bg-violet-500', spent: 18600, budget: 25000 },
@@ -51,6 +67,7 @@ export default function App() {
   const [completed, setCompleted] = useState<string[]>(['Update project timeline'])
   const [creating, setCreating] = useState<'project' | 'task' | null>(null)
   const [newName, setNewName] = useState('')
+  const [form, setForm] = useState(emptyProject)
 
   const currentUser = roles.find((r) => r.name === role)
   const search = query.trim().toLowerCase()
@@ -97,17 +114,29 @@ export default function App() {
     )
   }
 
+  function closeForm() {
+    setCreating(null)
+    setNewName('')
+    setForm(emptyProject)
+  }
+
   function handleCreate(event: FormEvent) {
     event.preventDefault()
-    const name = newName.trim()
-    if (!name) return
     if (creating === 'project') {
-      setProjects([...projects, { code: `NS-${101 + projects.length}`, name, status: 'On track', progress: 0, due: 'Not set', color: 'bg-emerald-500', spent: 0, budget: 0 }])
-    } else if (!tasks.some((t) => t.title === name)) {
-      setTasks([{ title: name, project: 'General', date: 'Not set' }, ...tasks])
+      const name = form.name.trim()
+      const team = form.team.trim()
+      const lead = form.lead.trim()
+      const members = form.members.split(',').map((m) => m.trim()).filter(Boolean)
+      if (!name || !team || !lead || !form.due || members.length === 0) return
+      setProjects([...projects, { code: `NS-${101 + projects.length}`, name, team, lead, members, due: form.due, status: 'On track', progress: 0, color: 'bg-emerald-500', spent: 0, budget: 0 }])
+    } else {
+      const title = newName.trim()
+      if (!title) return
+      if (!tasks.some((t) => t.title === title)) {
+        setTasks([{ title, project: 'General', date: 'Not set' }, ...tasks])
+      }
     }
-    setNewName('')
-    setCreating(null)
+    closeForm()
   }
 
   if (!role || !currentUser) {
@@ -149,14 +178,17 @@ export default function App() {
   const projectTable = (
     <section className={`${card} overflow-x-auto`}>
       <h2 className="px-5 py-4 text-sm font-semibold">Projects</h2>
-      <table className="w-full min-w-[500px] text-left text-xs">
+      <table className="w-full min-w-[800px] text-left text-xs">
         <thead className="text-[#92978f]">
-          <tr><th className="px-5 py-2">Project</th><th>Status</th><th>Progress</th><th>Due date</th></tr>
+          <tr><th className="px-5 py-2">Project</th><th>Team</th><th>Team lead</th><th>Assigned to</th><th>Status</th><th>Progress</th><th>Due date</th></tr>
         </thead>
         <tbody>
           {shownProjects.map((p) => (
             <tr key={p.code} className="border-t border-[#f0f1ee]">
               <td className="px-5 py-3 font-semibold">{p.name}<span className="block font-normal text-[#a1a69e]">{p.code}</span></td>
+              <td>{p.team ?? '-'}</td>
+              <td>{p.lead ?? '-'}</td>
+              <td>{p.members?.join(', ') ?? '-'}</td>
               <td className={p.status === 'At risk' ? 'text-amber-700' : 'text-emerald-700'}>{p.status}</td>
               <td>
                 <div className="flex items-center gap-2">
@@ -250,11 +282,25 @@ export default function App() {
             </div>
           </div>
 
-          {creating && (
+          {creating === 'project' && (
+            <form onSubmit={handleCreate} className={`${card} grid gap-3 p-4 sm:grid-cols-2`}>
+              {projectFields.map((field) => (
+                <label key={field.key} className="block text-sm">
+                  {field.label}
+                  <input className={input} required type={field.type ?? 'text'} placeholder={field.hint} value={form[field.key]} onChange={(e) => setForm({ ...form, [field.key]: e.target.value })} />
+                </label>
+              ))}
+              <div className="flex items-end gap-3">
+                <button type="submit" className={button}>Create project</button>
+                <button type="button" onClick={closeForm} className="py-2 text-sm">Cancel</button>
+              </div>
+            </form>
+          )}
+          {creating === 'task' && (
             <form onSubmit={handleCreate} className={`${card} flex gap-2 p-3`}>
-              <input autoFocus required aria-label={`New ${creating} name`} placeholder={`New ${creating} name`} value={newName} onChange={(e) => setNewName(e.target.value)} className={input} />
+              <input autoFocus required aria-label="New task name" placeholder="New task name" value={newName} onChange={(e) => setNewName(e.target.value)} className={input} />
               <button type="submit" className={button}>Add</button>
-              <button type="button" aria-label="Cancel" onClick={() => { setCreating(null); setNewName('') }}><X size={16} /></button>
+              <button type="button" aria-label="Cancel" onClick={closeForm}><X size={16} /></button>
             </form>
           )}
 
