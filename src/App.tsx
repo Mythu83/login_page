@@ -1,369 +1,1064 @@
-import { useMemo, useState } from 'react'
-import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, Check,
-  ChevronDown, CircleHelp, Clock3, CreditCard, Eye, EyeOff, FolderKanban, LayoutDashboard,
-  LockKeyhole, LogOut, Mail, Menu, MoreHorizontal, Plus, Search, Settings, ShieldCheck,
-  Sparkles, Target, Users, X, Zap,
-} from 'lucide-react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import data from './data.json'
+type Role = 'Admin' | 'CEO' | 'Manager' | 'Finance' | 'Team Lead' | 'Member'
+type Status = 'finance' | 'revise' | 'ceo' | 'rejected' | 'lead' | 'members'
+type Task = { title: string; who: string; done: boolean; note: string; proof?: string; file?: string; fileName?: string; doneOn?: string; due?: string; priority?: string; review?: 'submitted' | 'returned'; comment?: string; blocker?: string; escalated?: boolean; seconds?: number; startedAt?: number }
+type Report = { who: string; date: string; task: string; text: string }
+type Purchase = { item: string; type: string; amount: number }
+type Project = {
+  id: string; name: string; team: string; members: string[]; due: string; description: string; budgetUse: string
+  budget: number; revenue: number; message: string; status: Status; tasks: Task[]; purchases: Purchase[]; log: string[]; reports?: Report[]; updates?: string[]; changedOn?: string
+  help?: { from: string; to: string; question: string; answer?: string }[]
+  requests?: (Purchase & { status: 'Pending' | 'Accepted' | 'Rejected' })[]
+  subs?: { name: string; monthly: number; renews: string }[]
+}
+import StarBot from './StarBot'
 
-type Role = 'Admin' | 'Project Manager' | 'Team Member' | 'Finance'
-type Module = 'Overview' | 'Projects' | 'My tasks' | 'Team' | 'Calendar' | 'Reports' | 'Budget' | 'Settings'
-
-const roles: { name: Role; email: string; initials: string; color: string; description: string }[] = [
-  { name: 'Admin', email: 'alex@northstar.app', initials: 'AM', color: 'bg-violet-100 text-violet-700', description: 'Full workspace access' },
-  { name: 'Project Manager', email: 'jordan@northstar.app', initials: 'JL', color: 'bg-emerald-100 text-emerald-700', description: 'Projects, team & delivery' },
-  { name: 'Team Member', email: 'sam@northstar.app', initials: 'SK', color: 'bg-amber-100 text-amber-700', description: 'Tasks & assigned projects' },
-  { name: 'Finance', email: 'taylor@northstar.app', initials: 'TC', color: 'bg-sky-100 text-sky-700', description: 'Budgets & reports' },
+const users: { name: string; role: Role; email: string }[] = [
+  { name: 'Vikram Das', role: 'Admin', email: 'admin@northstar.test' },
+  { name: 'Anita Rao', role: 'CEO', email: 'ceo@northstar.test' },
+  { name: 'Rahul Menon', role: 'Manager', email: 'manager@northstar.test' },
+  { name: 'Sneha Iyer', role: 'Finance', email: 'finance@northstar.test' },
+  { name: 'Divya Nair', role: 'Team Lead', email: 'lead@northstar.test' },
+  { name: 'Arun Kumar', role: 'Member', email: 'arun@northstar.test' },
+  { name: 'Priya Sharma', role: 'Member', email: 'priya@northstar.test' },
+  { name: 'Meena Ravi', role: 'Member', email: 'meena@northstar.test' },
+  { name: 'Karthik Raj', role: 'Member', email: 'karthik@northstar.test' },
 ]
 
-const permissions: Record<Role, Module[]> = {
-  Admin: ['Overview', 'Projects', 'My tasks', 'Team', 'Calendar', 'Reports', 'Budget', 'Settings'],
-  'Project Manager': ['Overview', 'Projects', 'My tasks', 'Team', 'Calendar', 'Reports'],
-  'Team Member': ['Overview', 'My tasks', 'Calendar'],
-  Finance: ['Overview', 'Projects', 'Reports', 'Budget'],
+const adminPages = ['Overview', 'History', 'Approvals', 'Budget',
+  'Daily brief', 'Risk radar', 'Approval tracker', 'Workload', 'Budget what-if', 'Tasks',
+  'Value score', 'Purchase requests', 'Overspend alerts', 'Subscriptions',
+  'Daily progress', 'Task assigner', 'Proof review', 'Blockers', 'Kanban', 'Standup', 'Skill match', 'Team',
+  'My day', 'Focus timer', 'My progress', 'Feedback inbox', 'Ask a teammate', 'Leave planner']
+
+const pages: Record<Role, string[]> = {
+  Admin: adminPages,
+  CEO: ['Overview', 'Approvals', 'Budget', 'History'],
+  Manager: ['Daily brief', 'Risk radar', 'Approval tracker', 'Workload', 'Budget what-if', 'Projects', 'Assign project', 'Tasks', 'Teams'],
+  Finance: ['Overview', 'Budget', 'Value score', 'Purchase requests', 'Overspend alerts', 'Subscriptions'],
+  'Team Lead': ['Projects', 'Daily progress', 'Task assigner', 'Proof review', 'Blockers', 'Kanban', 'Standup', 'Skill match', 'Purchase requests', 'Team'],
+  Member: ['My projects', 'Tasks', 'My day', 'Focus timer', 'My progress', 'Feedback inbox', 'Ask a teammate', 'Leave planner'],
 }
 
-const navIcons: Record<Module, typeof LayoutDashboard> = {
-  Overview: LayoutDashboard, Projects: FolderKanban, 'My tasks': Check,
-  Team: Users, Calendar: CalendarDays, Reports: Activity, Budget: CreditCard, Settings,
+const labels: Record<Status, string> = {
+  finance: 'With Finance', revise: 'New proposal requested', ceo: 'Waiting for CEO',
+  rejected: 'Rejected', lead: 'Approved, with team lead', members: 'Approved, with members',
 }
 
-const projects = [
-  { name: 'Website redesign', code: 'WEB-24', color: 'bg-violet-500', status: 'On track', progress: 72, due: 'Jun 28', people: ['AM', 'JL', 'SK'] },
-  { name: 'Mobile app launch', code: 'APP-18', color: 'bg-sky-500', status: 'At risk', progress: 48, due: 'Jul 04', people: ['JL', 'TC', 'AM'] },
-  { name: 'Q3 brand campaign', code: 'MKT-09', color: 'bg-orange-400', status: 'On track', progress: 86, due: 'Jul 12', people: ['SK', 'AM', 'JL'] },
-]
+const card = 'rounded-2xl border border-white/15 bg-white/[0.07] py-6 px-5 text-sm leading-7 text-[#EFEFEF] shadow-lg shadow-black/40 backdrop-blur-md'
+const field = 'w-full rounded-[11px] border border-[#EFEFEF]/25 bg-black px-3 py-2 text-[#EFEFEF] placeholder:text-[#8C8C8C]'
+const button = 'rounded-2xl bg-[#FF98A2] px-5 py-3 font-black uppercase text-black hover:bg-[#EFEFEF] disabled:opacity-40'
+const plain = 'rounded-2xl border border-[#FF98A2] bg-black px-5 py-3 font-black uppercase text-[#EFEFEF] hover:bg-[#FF98A2] hover:text-black disabled:opacity-40'
+const waitingTone = 'border border-[#8C8C8C] text-[#EFEFEF]'
+const doneTone = 'bg-[#FF98A2] text-black'
+const stopTone = 'border border-[#FF98A2] text-[#FF98A2]'
+const tones: Record<Status, string> = { finance: waitingTone, revise: stopTone, ceo: waitingTone, rejected: stopTone, lead: doneTone, members: doneTone }
+const initials = (name: string) => name.split(' ').map((w) => w[0]).join('')
+const money = (n: number) => `$${n.toLocaleString()}`
+const spentOn = (p: Project) => p.purchases.reduce((sum, x) => sum + x.amount, 0)
+const approved = (p: Project) => p.status === 'lead' || p.status === 'members'
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)
 
-const tasks = [
-  { title: 'Review homepage wireframes', project: 'Website redesign', date: 'Today', color: 'bg-violet-100 text-violet-700', done: false },
-  { title: 'Finalize onboarding flow', project: 'Mobile app launch', date: 'Today', color: 'bg-sky-100 text-sky-700', done: false },
-  { title: 'Share campaign moodboard', project: 'Q3 brand campaign', date: 'Tomorrow', color: 'bg-orange-100 text-orange-700', done: false },
-  { title: 'Update project timeline', project: 'Website redesign', date: 'Jun 24', color: 'bg-violet-100 text-violet-700', done: true },
-]
-
-const activityItems = [
-  { initials: 'JL', color: 'bg-emerald-100 text-emerald-700', text: <><b>Jordan Lee</b> moved <b>Homepage concepts</b> to review</>, time: '12 min ago' },
-  { initials: 'SK', color: 'bg-amber-100 text-amber-700', text: <><b>Sam Kim</b> completed <b>Competitor research</b></>, time: '48 min ago' },
-  { initials: 'TC', color: 'bg-sky-100 text-sky-700', text: <><b>Taylor Chen</b> added a note to <b>Mobile app launch</b></>, time: '2 hours ago' },
-]
-
-const moduleCopy: Record<Module, { title: string; subtitle: string }> = {
-  Overview: { title: 'Good morning, Alex ✨', subtitle: 'Here’s what’s happening across your workspace today.' },
-  Projects: { title: 'Your projects', subtitle: 'Track progress and keep every initiative moving.' },
-  'My tasks': { title: 'Your tasks', subtitle: 'A clear view of what’s on your plate.' },
-  Team: { title: 'Your team', subtitle: 'See who’s working on what across the workspace.' },
-  Calendar: { title: 'Team calendar', subtitle: 'Keep deadlines, milestones, and meetings in view.' },
-  Reports: { title: 'Reports & insights', subtitle: 'A snapshot of delivery, workload, and project health.' },
-  Budget: { title: 'Budget overview', subtitle: 'Monitor spend and keep project finances on track.' },
-  Settings: { title: 'Workspace settings', subtitle: 'Manage people, permissions, and workspace preferences.' },
+// Simple rules, so every flag can be explained
+function risk(p: Project): { level: 'Red' | 'Amber' | 'Green'; why: string } {
+  const left = daysBetween(today(), p.due)
+  const done = percent(p)
+  if (done === 100) return { level: 'Green', why: 'All tasks are done' }
+  if (left < 0) return { level: 'Red', why: `Overdue by ${-left} days, ${done}% done` }
+  if (left <= 14 && done < 50) return { level: 'Amber', why: `${left} days left, only ${done}% done` }
+  const last = p.reports?.[p.reports.length - 1]?.date ?? p.changedOn
+  if (p.status === 'members' && last && daysBetween(last, today()) >= 3) return { level: 'Amber', why: `No report for ${daysBetween(last, today())} days` }
+  return { level: 'Green', why: `${left} days left, ${done}% done` }
 }
 
-function App() {
-  const [role, setRole] = useState<Role | null>(null)
-  const [activeModule, setActiveModule] = useState<Module>('Overview')
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false)
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const [loginEmail, setLoginEmail] = useState('')
-  const [loginPassword, setLoginPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [loginError, setLoginError] = useState('')
-  const [completedTasks, setCompletedTasks] = useState<string[]>(['Update project timeline'])
-  const [createdTasks, setCreatedTasks] = useState<string[]>([])
-  const [createdProjects, setCreatedProjects] = useState<string[]>([])
-  const [newTaskTitle, setNewTaskTitle] = useState('')
-  const [newProjectName, setNewProjectName] = useState('')
-  const [showCreateDialog, setShowCreateDialog] = useState(false)
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
-  const [dateRange, setDateRange] = useState<'This week' | 'This month' | 'All time'>('This week')
-  const [notice, setNotice] = useState('')
-  const currentUser = role ? roles.find((item) => item.name === role)! : null
-  const visibleModules = role ? permissions[role] : []
-  const title = moduleCopy[activeModule]
-  const isFinance = role === 'Finance'
-  const isContributor = role === 'Team Member'
+const skills: Record<string, string[]> = {
+  'Arun Kumar': ['build', 'board', 'frontend'],
+  'Priya Sharma': ['design', 'sketch', 'layout', 'chart'],
+  'Meena Ravi': ['backlog', 'define', 'backend', 'plan'],
+  'Karthik Raj': ['test', 'review'],
+}
 
-  function changeRole(nextRole: Role) {
-    setRole(nextRole)
-    setRoleMenuOpen(false)
-    if (!permissions[nextRole].includes(activeModule)) setActiveModule('Overview')
+const STORE = 'northstar-projects-v1'
+const proposals = data.proposals
+
+// In data.json, "day:3" means three days from today
+const withDates = <T,>(value: unknown): T => JSON.parse(JSON.stringify(value).replace(/day:(-?\d+)/g, (_, n) => new Date(Date.now() + Number(n) * 86_400_000).toLocaleDateString('en-CA')))
+const today = () => new Date().toLocaleDateString('en-CA')
+const percent = (p: Project) => p.tasks.length ? Math.round((p.tasks.filter((t) => t.done).length / p.tasks.length) * 100) : 0
+
+function load(): Project[] {
+  try { return JSON.parse(localStorage.getItem(STORE) ?? '[]') } catch { return [] }
+}
+
+function Stat({ label, value }: { label: string; value: ReactNode }) {
+  return <div className={card}><p className="text-xs text-[#8C8C8C]">{label}</p><p className="text-xl font-bold">{value}</p></div>
+}
+
+type Chart = { title: string; note?: string; groups: { name: string; bars: [string, number, string, string][] }[] }
+
+// Each bar is [label, value, text to show, colour]
+function BarChart({ title, note, groups }: Chart) {
+  const max = Math.max(1, ...groups.flatMap((g) => g.bars.map((b) => b[1])))
+  return (
+    <section className={`${card} space-y-4`}>
+      <h2 className="text-lg">{title}</h2>
+      {note && <p className="text-xs text-[#8C8C8C]">{note}</p>}
+      {groups.map((g) => (
+        <div key={g.name} className="space-y-1">
+          {g.name && <b>{g.name}</b>}
+          {g.bars.map(([label, value, text, color]) => (
+            <div key={label} className="flex items-center gap-3 text-xs">
+              <span className="w-28 shrink-0">{label}</span>
+              <div className="h-3 flex-1 rounded-full bg-[#EFEFEF]/10"><div className={`h-full rounded-full ${color}`} style={{ width: `${(value / max) * 100}%` }} /></div>
+              <span className="w-20 text-right">{text}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+      {!groups.length && <p className="text-[#8C8C8C]">No data for this graph yet.</p>}
+    </section>
+  )
+}
+
+const about: Record<string, string> = {
+  Overview: 'All projects with their status, budget and details.',
+  Projects: 'The projects you can see, and where each one stands.',
+  'My projects': 'The projects you have been assigned to.',
+  'Assign project': 'Pick a proposal, set its budget and send it to Finance.',
+  Approvals: 'Projects waiting for the CEO to approve or reject.',
+  History: 'Who did what, and when.',
+  Budget: 'Approved money, what has been spent, savings and expected profit.',
+  Tasks: 'Each task, who is doing it, its proof and its latest update.',
+  Teams: 'What each team member is working on.',
+  Team: 'What each team member is working on.',
+  'Daily brief': 'Today at a glance: problems, finished work and reports.',
+  'Risk radar': 'Which projects may miss their deadline. Red is overdue, Amber needs watching, Green is fine.',
+  'Approval tracker': 'Who has each project now, and for how long.',
+  Workload: 'Who is free and who is busy, so you can share work fairly.',
+  'Budget what-if': 'Try different team sizes and days to estimate a cost.',
+  'Value score': 'Which proposals earn the most for each dollar spent.',
+  'Purchase requests': 'Tools the team lead asks for, which Finance accepts or rejects.',
+  'Overspend alerts': 'Projects spending money faster than work is getting done.',
+  Subscriptions: 'Monthly tools and when they renew.',
+  'Daily progress': 'How much work is done today, with members’ reports.',
+  'Task assigner': 'Choose who does each task, by when and how urgently.',
+  'Proof review': 'Check members’ proof, then approve it or send it back.',
+  Blockers: 'Members who are stuck and need help.',
+  Kanban: 'Tasks arranged by stage: To do, In progress, In review, Done.',
+  Standup: 'What each member did yesterday and today.',
+  'Skill match': 'Suggests the best person for each task.',
+  'My day': 'What to work on first today.',
+  'Focus timer': 'Record the time you spend on a task.',
+  'My progress': 'Your finished tasks, timeliness and reporting streak.',
+  'Feedback inbox': 'Comments, approvals and updates from your team lead.',
+  'Ask a teammate': 'Get help from someone on the same project.',
+  'Leave planner': 'Mark the days you will be away.',
+}
+function AddTask({ projects, people, onAdd }: { projects: Project[]; people: string[]; onAdd: (p: Project, title: string, who: string, due: string) => void }) {
+  const [projectId, setProjectId] = useState('')
+  const [title, setTitle] = useState('')
+  const [who, setWho] = useState('')
+  const [due, setDue] = useState('')
+  const [message, setMessage] = useState('')
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    const project = projects.find((p) => p.id === projectId)
+    const name = title.trim()
+    if (!project || !name) return
+    if (project.tasks.some((t) => t.title.toLowerCase() === name.toLowerCase())) return setMessage('That task already exists.')
+    onAdd(project, name, who || people[0], due)
+    setTitle('')
+    setDue('')
+    setMessage(`Added “${name}”.`)
   }
 
-  function handleLogin(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const account = roles.find((item) => item.email === loginEmail.trim().toLowerCase())
-    if (!account || loginPassword !== 'northstar123') {
-      setLoginError('We couldn’t find a matching demo account. Check the email and password below.')
-      return
+  return (
+    <details className={card}>
+      <summary className="cursor-pointer font-black uppercase">Add task</summary>
+      {!projects.length ? <p>You need an approved project first.</p> : (
+        <form onSubmit={submit} className="mt-3 space-y-3">
+          <select required aria-label="Project" className={field} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <option value="">Choose a project</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <input required aria-label="Task" placeholder="Task name" className={field} value={title} onChange={(e) => setTitle(e.target.value)} />
+          {people.length > 1 && (
+            <select aria-label="Assign to" className={field} value={who || people[0]} onChange={(e) => setWho(e.target.value)}>
+              {people.map((n) => <option key={n}>{n}</option>)}
+            </select>
+          )}
+          <label className="block">Due date (optional)<input type="date" className={field} value={due} onChange={(e) => setDue(e.target.value)} /></label>
+          <button className={button}>Add task</button>
+          <p aria-live="polite">{message}</p>
+        </form>
+      )}
+    </details>
+  )
+}
+function Register() {
+  const [form, setForm] = useState({ name: '', email: '', password: '' })
+  const [message, setMessage] = useState('')
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setMessage('Creating account…')
+    try {
+      const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      })
+      const body = await res.json()
+      if (res.ok) return setMessage(`Account created for ${body.email}.`)
+      setMessage(Array.isArray(body.detail) ? body.detail[0].msg : body.detail ?? 'Could not register.')
+    } catch {
+      setMessage('Cannot reach the server.')
     }
-    setRole(account.name)
-    setActiveModule('Overview')
-    setLoginError('')
   }
 
-  function handleSignOut() {
-    setRole(null)
-    setActiveModule('Overview')
-    setLoginEmail('')
-    setLoginPassword('')
-    setQuery('')
-  }
+  return (
+    <details className={`${card} mt-4`}>
+      <summary className="cursor-pointer font-black uppercase">Create account</summary>
+      <form onSubmit={submit} className="mt-3 space-y-3">
+        <input required minLength={2} maxLength={50} placeholder="Name" aria-label="Name" className={field} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <input required type="email" placeholder="Email" aria-label="New email" className={field} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+        <input required type="password" minLength={8} placeholder="Password (8 or more)" aria-label="New password" className={field} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        <button className={button}>Register</button>
+        <p aria-live="polite">{message}</p>
+      </form>
+    </details>
+  )
+}
 
-  const taskItems = useMemo(() => [
-    ...tasks.map((task) => ({ ...task, done: completedTasks.includes(task.title) })),
-    ...createdTasks.map((task) => ({ title: task, project: 'Personal tasks', date: 'Today', color: 'bg-emerald-100 text-emerald-700', done: completedTasks.includes(task) })),
-  ], [completedTasks, createdTasks])
-  const projectItems = useMemo(() => [
-    ...projects,
-    ...createdProjects.map((name, index) => ({ name, code: `NEW-${String(index + 1).padStart(2, '0')}`, color: 'bg-emerald-500', status: 'On track', progress: 0, due: 'Not set', people: [currentUser?.initials ?? 'AM'] })),
-  ], [createdProjects, currentUser?.initials])
-  const shownProjects = projectItems.filter((project) => project.name.toLowerCase().includes(query.toLowerCase()))
+export default function App() {
+  const [user, setUser] = useState<(typeof users)[number] | null>(null)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [page, setPage] = useState('')
+  const [projects, setProjects] = useState<Project[]>(load)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [choice, setChoice] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [, setTick] = useState(0)
+  const [leaves, setLeaves] = useState<Record<string, string[]>>(() => {
+    try { return JSON.parse(localStorage.getItem('northstar-leave') ?? '{}') } catch { return {} }
+  })
+  const away = (name: string, date: string) => (leaves[name] ?? []).includes(date)
 
-  function toggleTask(taskTitle: string) {
-    setCompletedTasks((current) => current.includes(taskTitle) ? current.filter((item) => item !== taskTitle) : [...current, taskTitle])
-  }
+  useEffect(() => {
+    try { localStorage.setItem('northstar-leave', JSON.stringify(leaves)) } catch { /* storage unavailable */ }
+  }, [leaves])
 
-  function openCreateDialog() {
-    setShowCreateDialog(true)
-    setNotice('')
-  }
+  // Redraw every second so a running timer counts up
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((n) => n + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [])
 
-  function closeCreateDialog() {
-    setShowCreateDialog(false)
-    setNewTaskTitle('')
-    setNewProjectName('')
-  }
+  useEffect(() => {
+    try { localStorage.setItem(STORE, JSON.stringify(projects)) } catch { /* storage unavailable */ }
+  }, [projects])
 
-  function submitCreate(event: React.FormEvent<HTMLFormElement>) {
+  // Refresh when another tab in this browser saves a change
+  useEffect(() => {
+    const sync = (e: StorageEvent) => { if (e.key === STORE) setProjects(load()) }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+
+  const draft = (key: string, fallback = '') => drafts[key] ?? fallback
+  const setDraft = (key: string, value: string) => setDrafts((d) => ({ ...d, [key]: value }))
+  const update = (id: string, change: Partial<Project>, entry?: string) =>
+    setProjects((list) => list.map((p) => p.id === id ? { ...p, ...change, changedOn: change.status ? today() : p.changedOn, log: entry ? [...p.log, `${new Date().toLocaleString()}: ${user?.name} ${entry}`] : p.log } : p))
+
+  async function signIn(event: FormEvent) {
     event.preventDefault()
-    if (isContributor) {
-      if (!newTaskTitle.trim()) return
-      setCreatedTasks((current) => [...current, newTaskTitle.trim()])
-      setNotice(`Task “${newTaskTitle.trim()}” created.`)
-    } else {
-      if (!newProjectName.trim()) return
-      setCreatedProjects((current) => [...current, newProjectName.trim()])
-      setNotice(`Project “${newProjectName.trim()}” created.`)
+    setError('')
+    const mail = email.trim().toLowerCase()
+    try {
+      let res = await fetch('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: mail, password }),
+      })
+      // Some FastAPI logins expect form data with "username"
+      if (res.status === 422) {
+        res = await fetch('/auth/login', {
+          method: 'POST',
+          body: new URLSearchParams({ username: mail, password }),
+        })
+      }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) return setError(`Login failed (${res.status}): ${JSON.stringify(data.detail ?? data)}`)
+      const account = data.user ?? data
+      setUser({ name: account.name ?? mail.split('@')[0], email: mail, role: 'Manager' })
+      setPage(pages.Manager[0])
+    } catch {
+      setError('Cannot reach the server.')
     }
-    closeCreateDialog()
   }
 
-  if (!role || !currentUser) {
+  function signOut() {
+    setUser(null); setEmail(''); setPassword(''); setError(''); setDrafts({}); setChoice('')
+  }
+
+  if (!user) {
     return (
-      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f7f6f2] px-4 py-10 text-[#252821] sm:px-6">
-        <div aria-hidden="true" className="pointer-events-none absolute -left-40 -top-48 h-[30rem] w-[30rem] rounded-full bg-[#e7eddf] blur-3xl" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-56 -right-40 h-[34rem] w-[34rem] rounded-full bg-[#f1e8d9] blur-3xl" />
-        <div className="relative grid w-full max-w-5xl overflow-hidden rounded-[2rem] border border-black/[0.06] bg-white shadow-[0_30px_100px_-45px_rgba(43,48,37,0.3)] lg:min-h-[640px] lg:grid-cols-[1fr_0.92fr]">
-          <section className="relative hidden flex-col justify-between overflow-hidden bg-[#26352c] p-12 text-white lg:flex xl:p-14">
-            <div aria-hidden="true" className="absolute -right-28 top-24 h-80 w-80 rounded-full border border-white/10" />
-            <div aria-hidden="true" className="absolute -right-12 top-40 h-56 w-56 rounded-full border border-white/10" />
-            <a href="#home" className="relative z-10 flex w-fit items-center gap-3" aria-label="Northstar home"><span className="grid h-10 w-10 place-items-center rounded-xl bg-[#d6e0cb] text-[#26352c]"><Sparkles size={19} /></span><span className="text-lg font-semibold tracking-tight">northstar</span></a>
-            <div className="relative z-10 max-w-md pb-4"><p className="mb-5 text-xs font-semibold uppercase tracking-[0.2em] text-[#b8c5ad]">A little room to grow</p><h1 className="font-serif text-5xl leading-[1.08] tracking-tight xl:text-6xl">Make space for your next big thing.</h1><p className="mt-6 max-w-sm text-sm leading-7 text-white/65">Your ideas, your plans, your progress — all in one calm place. Pick up right where you left off.</p><div className="mt-12 flex items-center gap-3"><div className="flex -space-x-2"><span className="grid h-9 w-9 place-items-center rounded-full border-2 border-[#26352c] bg-[#d9bba4] text-xs font-semibold text-[#49372d]">AM</span><span className="grid h-9 w-9 place-items-center rounded-full border-2 border-[#26352c] bg-[#c6d1b9] text-xs font-semibold text-[#374333]">JL</span><span className="grid h-9 w-9 place-items-center rounded-full border-2 border-[#26352c] bg-[#e7d4a8] text-xs font-semibold text-[#574d31]">SK</span></div><p className="text-xs text-white/65"><span className="font-semibold text-white">12,000+</span> thoughtful minds, moving forward</p></div></div>
-            <p className="relative z-10 text-xs text-white/40">© 2025 Northstar Studio</p>
-          </section>
-          <section className="flex items-center justify-center px-6 py-10 sm:px-12 lg:px-10 xl:px-16"><div className="w-full max-w-sm">
-            <a href="#home" className="mb-8 flex w-fit items-center gap-2.5 lg:hidden" aria-label="Northstar home"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#26352c] text-[#d6e0cb]"><Sparkles size={17} /></span><span className="text-base font-semibold tracking-tight">northstar</span></a>
-            <div className="mb-7"><p className="mb-3 text-sm font-medium text-[#788071]">Welcome back</p><h2 className="font-serif text-4xl tracking-tight text-[#252821]">Sign in to your space.</h2><p className="mt-3 text-sm leading-6 text-[#85887e]">Choose a demo account to explore the role-based dashboard.</p></div>
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div><label htmlFor="email" className="mb-2 block text-sm font-medium text-[#42463d]">Email address</label><div className="relative"><Mail aria-hidden="true" size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9a9d93]" /><input id="email" name="email" type="email" autoComplete="username" required value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} placeholder="you@example.com" className="h-12 w-full rounded-xl border border-[#e7e8e2] bg-[#fdfdfb] pl-11 pr-4 text-sm outline-none transition placeholder:text-[#b5b7af] focus:border-[#829477] focus:ring-4 focus:ring-[#829477]/10" /></div></div>
-              <div><label htmlFor="password" className="mb-2 block text-sm font-medium text-[#42463d]">Password</label><div className="relative"><LockKeyhole aria-hidden="true" size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9a9d93]" /><input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} placeholder="Enter your password" className="h-12 w-full rounded-xl border border-[#e7e8e2] bg-[#fdfdfb] pl-11 pr-12 text-sm outline-none transition placeholder:text-[#b5b7af] focus:border-[#829477] focus:ring-4 focus:ring-[#829477]/10" /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-[#92968b] hover:bg-[#f0f1eb]"><Eye size={17} className={showPassword ? 'hidden' : ''} /><EyeOff size={17} className={showPassword ? '' : 'hidden'} /></button></div></div>
-              <button type="submit" className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#26352c] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#34463a] focus:outline-none focus:ring-4 focus:ring-[#52664b]/20">Sign in<ArrowRight size={16} /></button>
-              {loginError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{loginError}</p>}
-            </form>
-            <div className="my-6 flex items-center gap-4"><span className="h-px flex-1 bg-[#edeee9]" /><span className="text-xs text-[#a2a49c]">demo credentials</span><span className="h-px flex-1 bg-[#edeee9]" /></div>
-            <div className="space-y-2">{roles.map((item) => <button key={item.name} type="button" onClick={() => { setLoginEmail(item.email); setLoginPassword('northstar123'); setLoginError('') }} className="flex w-full items-center gap-3 rounded-xl border border-[#eceee9] px-3 py-2.5 text-left transition hover:border-[#cbd4c5] hover:bg-[#fafbf9]"><span className={`grid h-8 w-8 place-items-center rounded-lg text-[10px] font-bold ${item.color}`}>{item.initials}</span><span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-[#454b43]">{item.name}</span><span className="block truncate text-[10px] text-[#92978f]">{item.email}</span></span><ArrowRight size={14} className="text-[#a2a69e]" /></button>)}</div>
-            <p className="mt-5 text-center text-[10px] leading-5 text-[#a3a59d]">Demo only: sign-in is client-side and does not authenticate against a server.</p>
-          </div></section>
+      <main className="flex min-h-screen items-center justify-center bg-transparent p-4">
+        <div className="w-full max-w-sm">
+          <p className="wordmark text-center text-[clamp(4rem,20vw,9rem)]">northstar</p>
+          <form onSubmit={signIn} className={`${card} space-y-4`}>
+            <h1 className="text-2xl font-bold">Sign in to northstar</h1>
+            <input className={field} type="email" required placeholder="Email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className={field} type="password" required placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            {error && <p role="alert" className="text-[#FF98A2]">{error}</p>}
+            <button className={`${button} w-full`}>Sign in</button>
+          </form>
+          <Register />
         </div>
       </main>
     )
   }
 
-  return (
-    <div className="min-h-screen bg-[#f7f8f6] text-[#252a25]">
-      {mobileNavOpen && <button aria-label="Close navigation" className="fixed inset-0 z-30 bg-black/30 lg:hidden" onClick={() => setMobileNavOpen(false)} />}
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-[#e9ebe7] bg-white px-4 transition-transform lg:translate-x-0 ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="flex h-[72px] items-center justify-between px-2">
-          <a href="#overview" onClick={() => setActiveModule('Overview')} className="flex items-center gap-2.5">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#26352c] text-[#d6e0cb]"><Sparkles size={17} /></span>
-            <span className="text-[17px] font-bold tracking-tight">northstar<span className="text-[#93a18c]">.</span></span>
-          </a>
-          <button onClick={() => setMobileNavOpen(false)} aria-label="Close menu" className="rounded-lg p-2 text-[#899087] hover:bg-[#f3f4f1] lg:hidden"><X size={18} /></button>
-        </div>
+  const role = user.role
+  const visible = projects.filter((p) =>
+    role === 'Team Lead' ? approved(p) : role === 'Member' ? p.status === 'members' && p.members.includes(user.name) : true)
 
-        <div className="relative mt-3">
-          <button onClick={() => setRoleMenuOpen(!roleMenuOpen)} className="flex w-full items-center gap-3 rounded-xl border border-[#eaebe7] p-2.5 text-left transition hover:bg-[#fafbf9]" aria-expanded={roleMenuOpen}>
-            <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xs font-bold ${currentUser.color}`}>{currentUser.initials}</span>
-            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">Northstar Studio</span><span className="mt-0.5 block truncate text-[11px] text-[#92978f]">{role} view</span></span>
-            <ChevronDown size={15} className={`text-[#9ba097] transition-transform ${roleMenuOpen ? 'rotate-180' : ''}`} />
-          </button>
-          {roleMenuOpen && <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-20 rounded-xl border border-[#e8eae5] bg-white p-1.5 shadow-xl shadow-black/[0.07]">
-            <p className="px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a1a69c]">Switch demo role</p>
-            {roles.map((item) => <button key={item.name} onClick={() => changeRole(item.name)} className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-[#f6f7f4]">
-              <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[10px] font-bold ${item.color}`}>{item.initials}</span>
-              <span className="min-w-0 flex-1"><span className="block text-xs font-semibold">{item.name}</span><span className="block truncate text-[10px] text-[#92978f]">{item.description}</span></span>
-              {role === item.name && <Check size={14} className="text-[#52664b]" />}
-            </button>)}
-          </div>}
+  // Shared project card. Money is shown only to CEO, Finance and Manager.
+  const myTasks = visible.filter(approved).flatMap((p) => p.tasks)
+    .filter((t) => role !== 'Member' || t.who === user.name)
+  const open = myTasks.filter((t) => !t.done)
+  const updates = [
+    `Hi ${user.name.split(' ')[0]}! You have ${open.length} open tasks.`,
+    ...open.filter((t) => t.blocker).map((t) => `${t.title} is blocked.`),
+    ...visible.filter((p) => approved(p) && risk(p).level !== 'Green').map((p) => `${p.name}: ${risk(p).why}`),
+  ]
+  const details = (p: Project, actions?: ReactNode) => (
+    <article key={p.id} className={`${card} space-y-2`}>
+      <div className="flex flex-wrap justify-between gap-2">
+        <h2 className="text-base font-bold">{p.name}</h2>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${role === 'Manager' && (p.status === 'finance' || p.status === 'ceo') ? tones.ceo : tones[p.status]}`}>{role === 'Manager' && (p.status === 'finance' || p.status === 'ceo') ? 'Under review' : labels[p.status]}</span>
+      </div>
+      <p>{p.description}</p>
+      <p className="text-xs text-[#8C8C8C]">Team: {p.team} · Lead: Divya Nair · Members: {p.members.join(', ')} · Due: {p.due}</p>
+      {['Admin', 'CEO', 'Finance', 'Manager'].includes(role) && <p className="text-xs">Budget: <b>{money(p.budget)}</b> · Expected revenue: {money(p.revenue)} · Use: {p.budgetUse}</p>}
+      {approved(p) && (
+        <div className="text-xs">
+          <p>Work completed: {percent(p)}%</p>
+          <progress className="w-full" max={100} value={percent(p)} />
+          {p.updates?.map((u, i) => <p key={i}>Team lead update, {u}</p>)}
         </div>
+      )}
+      {p.message && <p className="rounded-lg border-l-2 border-[#FF98A2] p-2 text-xs">Manager’s message: {p.message}</p>}
+      {actions}
+    </article>
+  )
 
-        <div className="mt-8 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#a3a79f]">Workspace</div>
-        <nav className="mt-2 space-y-1" aria-label="Main navigation">
-          {visibleModules.map((module) => {
-            const Icon = navIcons[module]
-            const selected = activeModule === module
-            return <button key={module} onClick={() => { setActiveModule(module); setMobileNavOpen(false) }} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${selected ? 'bg-[#eef2eb] font-semibold text-[#364632]' : 'text-[#71786f] hover:bg-[#f6f7f4] hover:text-[#343a33]'}`}>
-              <Icon size={17} strokeWidth={selected ? 2 : 1.8} />
-              <span className="flex-1">{module}</span>
-              {module === 'My tasks' && <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#81877d]">8</span>}
-            </button>
+  const taskRows = (p: Project) => (
+    <ul className="space-y-6 border-t border-[#EFEFEF]/20 pt-4">
+      {p.tasks.map((t, i) => {
+        const change = (c: Partial<Task>, report?: string) => update(p.id, {
+          tasks: p.tasks.map((x, n) => n === i ? { ...x, ...c } : x),
+          ...(report && { reports: [...(p.reports ?? []), { who: user.name, date: today(), task: t.title, text: report }] }),
+        }, report && `reported on ${t.title}: ${report}`)
+        const mine = role === 'Member' && t.who === user.name
+        const key = `${p.id}-${i}`
+        return (
+          <li key={t.title} className="space-y-3 text-xs">
+            <p><b>{t.title}</b> · {t.who} · {t.done ? `Done on ${t.doneOn}` : t.review === 'submitted' ? 'In review' : 'In progress'} · Due {t.due ?? p.due}{t.priority && ` · ${t.priority} priority`} · Report to Divya Nair</p>
+            {t.review === 'returned' && <p className="text-[#FF98A2]">Sent back: {t.comment}</p>}
+            {mine && !t.done && t.review !== 'submitted' && (
+              <button className={button} disabled={!t.proof?.trim() && !t.file} onClick={() => change({ review: 'submitted' }, 'Submitted proof for review')}>Submit for review</button>
+            )}
+            {mine && !t.done && (t.blocker
+              ? <p className="text-[#FF98A2]">Blocked: {t.blocker}{t.escalated && ' (passed to manager)'}</p>
+              : <div className="flex gap-2">
+                  <input className={field} aria-label={`Blocker for ${t.title}`} placeholder="Stuck? Say why" value={draft(`blk-${key}`)} onChange={(e) => setDraft(`blk-${key}`, e.target.value)} />
+                  <button className={plain} disabled={!draft(`blk-${key}`).trim()} onClick={() => { change({ blocker: draft(`blk-${key}`).trim() }); setDraft(`blk-${key}`, '') }}>I’m stuck</button>
+                </div>)}
+            {mine && !t.done && (
+              <div className="space-y-1">
+                <input className={field} aria-label={`Proof for ${t.title}`} placeholder="Proof: link or short description (needed before ticking)" value={t.proof ?? ''} onChange={(e) => change({ proof: e.target.value })} />
+                <label className="block">Or attach a file (under 500 KB)
+                  <input type="file" className="block" onChange={(e) => {
+                    const chosen = e.target.files?.[0]
+                    if (!chosen) return
+                    if (chosen.size > 500_000) { alert('Choose a file under 500 KB.'); e.target.value = ''; return }
+                    const reader = new FileReader()
+                    reader.onload = () => change({ file: String(reader.result), fileName: chosen.name })
+                    reader.readAsDataURL(chosen)
+                  }} />
+                </label>
+              </div>
+            )}
+            {t.proof && (!mine || t.done) && <p className="break-all">Proof: {t.proof}</p>}
+            {t.file && <a className="underline" href={t.file} download={t.fileName}>{t.fileName}</a>}
+            {mine && (
+              <div className="flex gap-2">
+                <input className={field} aria-label={`Today’s work on ${t.title}`} placeholder="What did you do today?" value={draft(key)} onChange={(e) => setDraft(key, e.target.value)} />
+                <button className={button} disabled={!draft(key).trim()} onClick={() => { change({ note: draft(key).trim() }, draft(key).trim()); setDraft(key, '') }}>Send to lead</button>
+              </div>
+            )}
+            {t.note && <p>Latest update: {t.note}</p>}
+          </li>
+        )
+      })}
+    </ul>
+  )
+
+  function progressPage() {
+    if (!visible.length) return <p className={card}>No approved projects yet.</p>
+    return visible.map((p) => {
+      const key = `lead-${p.id}`
+      const reports = [...(p.reports ?? [])].reverse()
+      return details(p, <>
+        <p className="text-xs font-semibold">Completed today: {p.tasks.filter((t) => t.done && t.doneOn === today()).length} of {p.tasks.length} tasks</p>
+        {taskRows(p)}
+        <div className="text-xs">
+          <p className="font-semibold">Daily reports from members</p>
+          {reports.map((r, i) => <p key={i}>{r.date} · {r.who} · {r.task}: {r.text}</p>)}
+          {!reports.length && <p>No reports yet.</p>}
+        </div>
+        <div className="flex gap-2">
+          <input className={field} aria-label={`Update on ${p.name}`} placeholder="Your update on this project" value={draft(key)} onChange={(e) => setDraft(key, e.target.value)} />
+          <button className={button} disabled={!draft(key).trim()} onClick={() => { update(p.id, { updates: [...(p.updates ?? []), `${today()}: ${draft(key).trim()}`] }, 'posted a project update'); setDraft(key, '') }}>Post update</button>
+        </div>
+      </>)
+    })
+  }
+
+  // Finance and CEO decisions
+  function reviewActions(p: Project) {
+    const note = draft(`note-${p.id}`).trim()
+    const amount = Number(draft(`amount-${p.id}`, String(p.budget)))
+    const decide = (status: Status, verb: string) => {
+      update(p.id, { status, budget: role === 'Finance' ? amount : p.budget },
+        `${verb}${role === 'Finance' ? ` (budget ${money(p.budget)} to ${money(amount)})` : ''}${note ? `. Note: ${note}` : ''}`)
+      setDraft(`note-${p.id}`, '')
+    }
+    return (
+      <div className="space-y-2 border-t border-[#EFEFEF]/20 pt-3">
+        {role === 'Finance' && <label className="block text-xs">Budget (increase or decrease)<input type="number" min="1" className={field} value={draft(`amount-${p.id}`, String(p.budget))} onChange={(e) => setDraft(`amount-${p.id}`, e.target.value)} /></label>}
+        <input className={field} placeholder="Note (required to reject or ask for a new proposal)" aria-label="Note" value={draft(`note-${p.id}`)} onChange={(e) => setDraft(`note-${p.id}`, e.target.value)} />
+        <div className="flex flex-wrap gap-2">
+          <button className={button} disabled={!(amount > 0)} onClick={() => role === 'Finance' ? decide('ceo', 'accepted') : decide('lead', 'approved')}>{role === 'Finance' ? 'Accept' : 'Approve'}</button>
+          <button className={plain} disabled={!note} onClick={() => decide('rejected', 'rejected')}>Reject</button>
+          {role === 'Finance' && <button className={plain} disabled={!note} onClick={() => decide('revise', 'asked for another proposal')}>Ask for another proposal</button>}
+        </div>
+      </div>
+    )
+  }
+
+  function assignPage() {
+    const revising = projects.filter((p) => p.status === 'revise')
+    const open = proposals.filter((x) => !projects.some((p) => p.id === x.id))
+    const redo = revising.find((p) => p.id === choice)
+    const source = redo ?? open.find((x) => x.id === choice)
+    const budget = draft(`b-${choice}`, String(source?.budget ?? ''))
+    const use = draft(`u-${choice}`, source?.budgetUse ?? '')
+    const message = draft(`m-${choice}`, redo?.message ?? '')
+    function submit(event: FormEvent) {
+      event.preventDefault()
+      if (!source || !(Number(budget) > 0) || !use.trim() || !message.trim()) return
+      const values = { budget: Number(budget), budgetUse: use.trim(), message: message.trim(), status: 'finance' as Status }
+      const entry = `${new Date().toLocaleString()}: ${user!.name} proposed ${money(values.budget)}`
+      if (redo) update(redo.id, values, `sent a new proposal of ${money(values.budget)}`)
+      else {
+        const x = open.find((o) => o.id === choice)!
+        setProjects([...projects, { ...x, ...values, changedOn: today(), tasks: x.tasks.map((title, i) => ({ title, who: x.members[i % x.members.length], done: false, note: '' })), purchases: [], log: [entry] }])
+      }
+      setChoice('')
+      setDrafts({})
+    }
+    return (
+      <form onSubmit={submit} className={`${card} space-y-3`}>
+        <label className="block">Project from data.json
+          <select required className={field} value={choice} onChange={(e) => setChoice(e.target.value)}>
+            <option value="">Choose a project</option>
+            {open.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            {revising.map((p) => <option key={p.id} value={p.id}>{p.name} (new proposal requested)</option>)}
+          </select>
+        </label>
+        {source && <>
+          <p>{source.description}</p>
+          <p className="text-xs">{source.team} · {source.members.join(', ')} · Due {source.due}</p>
+          {redo && <p className="text-xs text-[#FF98A2]">{redo.log[redo.log.length - 1]}</p>}
+          <label className="block">Budget<input required type="number" min="1" className={field} value={budget} onChange={(e) => setDraft(`b-${choice}`, e.target.value)} /></label>
+          <label className="block">How the budget will be used<input required className={field} value={use} onChange={(e) => setDraft(`u-${choice}`, e.target.value)} /></label>
+          <label className="block">Message to the team lead<textarea required className={field} value={message} onChange={(e) => setDraft(`m-${choice}`, e.target.value)} /></label>
+          <button className={button}>Send to Finance</button>
+        </>}
+      </form>
+    )
+  }
+
+  function budgetPage() {
+    const list = projects.filter(approved)
+    const budget = list.reduce((s, p) => s + p.budget, 0)
+    const spent = list.reduce((s, p) => s + spentOn(p), 0)
+    const revenue = list.reduce((s, p) => s + p.revenue, 0)
+    return (
+      <>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <Stat label="Approved budget" value={money(budget)} />
+          <Stat label="Money spent" value={money(spent)} />
+          <Stat label="Savings (unspent)" value={money(budget - spent)} />
+          <Stat label="Projected profit" value={money(revenue - spent)} />
+        </div>
+        {list.map((p) => {
+          const item = draft(`item-${p.id}`)
+          const cost = Number(draft(`cost-${p.id}`))
+          const type = draft(`type-${p.id}`, 'Tool')
+          return (
+            <section key={p.id} className={`${card} space-y-2`}>
+              <h2 className="font-bold">{p.name}</h2>
+              <p className="text-xs">Budget {money(p.budget)} · Spent {money(spentOn(p))} · Savings {money(p.budget - spentOn(p))} · Projected profit {money(p.revenue - spentOn(p))}</p>
+              {p.purchases.map((x, i) => <p key={i} className="flex justify-between border-t border-[#EFEFEF]/20 pt-1 text-xs"><span>{x.type}: {x.item}</span><span>{money(x.amount)}</span></p>)}
+              {p.purchases.length === 0 && <p className="text-xs text-[#8C8C8C]">No purchases yet.</p>}
+              {role === 'Finance' && (
+                <div className="flex flex-wrap gap-2">
+                  <select aria-label="Purchase type" className="rounded-[11px] border border-[#EFEFEF]/25 bg-black px-2" value={type} onChange={(e) => setDraft(`type-${p.id}`, e.target.value)}>
+                    {['Tool', 'Agent', 'Other'].map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                  <input className="rounded-[11px] border border-[#EFEFEF]/25 bg-black px-3 py-2" placeholder="What was bought" aria-label="Item" value={item} onChange={(e) => setDraft(`item-${p.id}`, e.target.value)} />
+                  <input className="w-32 rounded-[11px] border border-[#EFEFEF]/25 bg-black px-3 py-2" type="number" min="1" placeholder="Amount" aria-label="Amount" value={draft(`cost-${p.id}`)} onChange={(e) => setDraft(`cost-${p.id}`, e.target.value)} />
+                  <button className={button} disabled={!item.trim() || !(cost > 0) || cost > p.budget - spentOn(p)} onClick={() => {
+                    update(p.id, { purchases: [...p.purchases, { item: item.trim(), type, amount: cost }] }, `recorded ${type.toLowerCase()} purchase: ${item.trim()}, ${money(cost)}`)
+                    setDraft(`item-${p.id}`, ''); setDraft(`cost-${p.id}`, '')
+                  }}>Add purchase</button>
+                </div>
+              )}
+            </section>
+          )
+        })}
+        {list.length === 0 && <p className={card}>No approved projects yet.</p>}
+      </>
+    )
+  }
+
+  function managerPage() {
+    const live = projects.filter((p) => p.status !== 'rejected')
+    const active = projects.filter(approved)
+
+    if (page === 'Risk radar') {
+      const order = { Red: 0, Amber: 1, Green: 2 }
+      const rows = live.map((p) => ({ p, ...risk(p) })).sort((a, b) => order[a.level] - order[b.level])
+      return rows.length ? rows.map((r) => (
+        <section key={r.p.id} className={`${card} flex flex-wrap items-center gap-3`}>
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ${r.level === 'Red' ? 'bg-red-600 text-white' : r.level === 'Amber' ? 'bg-amber-400 text-black' : 'bg-emerald-500 text-black'}`}>{r.level}</span>
+          <b>{r.p.name}</b><span className="text-xs">{r.why}</span>
+        </section>
+      )) : <p className={card}>No projects to check yet.</p>
+    }
+
+    if (page === 'Approval tracker') {
+      const holder: Record<Status, string> = { finance: 'Finance', ceo: 'CEO', revise: 'You (new proposal)', rejected: 'Closed: rejected', lead: 'Team lead', members: 'Members' }
+      return projects.length ? projects.map((p) => (
+        <section key={p.id} className={card}>
+          <h2 className="text-lg">{p.name}</h2>
+          <p>Now with: <b>{holder[p.status]}</b>{p.changedOn && `, for ${daysBetween(p.changedOn, today())} days`}</p>
+        </section>
+      )) : <p className={card}>Nothing has been sent for approval.</p>
+    }
+
+    if (page === 'Workload') {
+      return users.filter((u) => u.role === 'Member').map((u) => {
+        const open = active.flatMap((p) => p.tasks.filter((t) => t.who === u.name && !t.done))
+        return (
+          <section key={u.email} className={card}>
+            <h2 className="text-lg">{u.name}</h2>
+            <p>{open.length} open tasks: <b>{open.length === 0 ? 'Free' : open.length < 4 ? 'Balanced' : 'Busy'}</b></p>
+            <progress className="w-full" max={6} value={open.length} />
+          </section>
+        )
+      })
+    }
+
+    if (page === 'Budget what-if') {
+      const num = (key: string, fallback: string) => Number(draft(key, fallback))
+      const estimate = num('people', '2') * num('days', '30') * num('rate', '200') + num('tools', '1000')
+      const target = projects.find((p) => p.id === draft('target'))
+      return (
+        <section className={`${card} space-y-3`}>
+          {([['people', 'People', '2'], ['days', 'Working days', '30'], ['rate', 'Cost per person per day', '200'], ['tools', 'Tools and agents', '1000']]).map(([key, label, fallback]) => (
+            <label key={key} className="block">{label}<input type="number" min="0" className={field} value={draft(key, fallback)} onChange={(e) => setDraft(key, e.target.value)} /></label>
+          ))}
+          <label className="block">Compare with
+            <select className={field} value={draft('target')} onChange={(e) => setDraft('target', e.target.value)}>
+              <option value="">No project</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <p className="text-2xl font-bold">Estimate: {money(estimate)}</p>
+          {target && <p>{estimate > target.budget ? `Over budget by ${money(estimate - target.budget)}` : `Within budget, ${money(target.budget - estimate)} spare`}</p>}
+        </section>
+      )
+    }
+
+    // Daily brief
+    const finished = active.flatMap((p) => p.tasks.filter((t) => t.done && t.doneOn === today()).map((t) => `${t.who} finished ${t.title} (${p.name})`))
+    const reports = active.flatMap((p) => (p.reports ?? []).filter((r) => r.date === today()).map((r) => `${r.who}, ${p.name}: ${r.text}`))
+    const attention = [
+      ...active.flatMap((p) => p.tasks.filter((t) => t.blocker && t.escalated).map((t) => `${p.name}: ${t.who} is blocked, ${t.blocker}`)),
+      ...projects.filter((p) => p.status === 'revise').map((p) => `${p.name}: Finance wants a new proposal`),
+      ...projects.filter((p) => p.status === 'rejected').map((p) => `${p.name}: rejected`),
+      ...live.filter((p) => risk(p).level !== 'Green').map((p) => `${p.name}: ${risk(p).why}`),
+    ]
+    const bar = (label: string, value: number, width: number, color: string, unit = '%') => (
+      <div className="flex items-center gap-3 text-xs">
+        <span className="w-28 shrink-0">{label}</span>
+        <div className="h-3 flex-1 rounded-full bg-[#EFEFEF]/10"><div className={`h-full rounded-full ${color}`} style={{ width: `${Math.min(100, width)}%` }} /></div>
+        <span className="w-12 text-right">{value}{unit}</span>
+      </div>
+    )
+    const groups: [string, Status[]][] = [['Under review', ['finance', 'ceo']], ['New proposal', ['revise']], ['Approved', ['lead', 'members']], ['Rejected', ['rejected']]]
+    const charts = (
+      <div key="charts" className="space-y-6">
+        <section className={`${card} space-y-4`}>
+          <h2 className="text-lg">Work done vs budget spent</h2>
+          <p className="text-xs text-[#8C8C8C]">If the pink bar is much longer than the green one, money is going faster than work.</p>
+          {active.map((p) => {
+            const spent = Math.round((spentOn(p) / p.budget) * 100)
+            return (
+              <div key={p.id} className="space-y-1">
+                <b>{p.name}</b>
+                {bar('Work done', percent(p), percent(p), 'bg-emerald-400')}
+                {bar('Budget spent', spent, spent, 'bg-[#FF98A2]')}
+              </div>
+            )
           })}
-        </nav>
+          {!active.length && <p className="text-[#8C8C8C]">The graph appears once a project is approved.</p>}
+        </section>
+        <section className={`${card} space-y-3`}>
+          <h2 className="text-lg">Projects by status</h2>
+          <p className="text-xs text-[#8C8C8C]">How many projects are waiting, approved or rejected.</p>
+          {groups.map(([label, list]) => {
+            const count = projects.filter((p) => list.includes(p.status)).length
+            return <div key={label}>{bar(label, count, projects.length ? (count / projects.length) * 100 : 0, 'bg-sky-400', '')}</div>
+          })}
+        </section>
+      </div>
+    )
+    return [charts, ...([['Needs your attention', attention], ['Finished today', finished], ['Reports today', reports]] as [string, string[]][]).map(([title, items]) => (
+      <section key={title} className={card}>
+        <h2 className="text-lg">{title}</h2>
+        {items.length ? items.map((item, i) => <p key={i}>{item}</p>) : <p className="text-[#8C8C8C]">Nothing yet.</p>}
+      </section>
+    ))]
+  }
 
-        <div className="mt-auto pb-4">
-          <div className="mb-3 rounded-xl bg-[#f5f6f2] p-3.5">
-            <div className="mb-2 flex items-center justify-between"><span className="text-[11px] font-semibold text-[#41473e]">Workspace activity</span><Zap size={14} className="text-[#849579]" /></div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[#e5e8e1]"><div className="h-full w-[68%] rounded-full bg-[#839477]" /></div>
-            <div className="mt-2 flex justify-between text-[10px] text-[#90968b]"><span>68% of monthly plan</span><span>68/100</span></div>
-          </div>
-          <button onClick={() => visibleModules.includes('Settings') && setActiveModule('Settings')} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-[#71786f] hover:bg-[#f6f7f4]"><CircleHelp size={17} />Help & support</button>
-          {visibleModules.includes('Settings') && <button onClick={() => setActiveModule('Settings')} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-[#71786f] hover:bg-[#f6f7f4]"><Settings size={17} />Settings</button>}
-          <div className="mt-3 border-t border-[#eff0ed] pt-3">
-            <div className="flex items-center gap-2.5 px-1">
-              <span className={`grid h-9 w-9 place-items-center rounded-full text-[11px] font-bold ${currentUser.color}`}>{currentUser.initials}</span>
-              <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{currentUser.email.split('@')[0].replace('.', ' ')}</span><span className="block truncate text-[10px] text-[#989d94]">{currentUser.email}</span></span>
-              <button onClick={handleSignOut} aria-label="Sign out" title="Sign out" className="rounded-lg p-2 text-[#969b92] hover:bg-[#f2f3f0] hover:text-[#555c52]"><LogOut size={15} /></button>
+  function financePage() {
+    const active = projects.filter(approved)
+
+    if (page === 'Value score') {
+      const rows = projects.filter((p) => p.status !== 'rejected').map((p) => ({ p, score: p.revenue / p.budget })).sort((a, b) => b.score - a.score)
+      return rows.length ? rows.map(({ p, score }, i) => (
+        <section key={p.id} className={card}>
+          <h2 className="text-lg">{i + 1}. {p.name}</h2>
+          <p><b>{score.toFixed(2)}</b> expected revenue per $1 of budget ({money(p.revenue)} on {money(p.budget)})</p>
+        </section>
+      )) : <p className={card}>No proposals to score yet.</p>
+    }
+
+    if (page === 'Overspend alerts') {
+      const rows = active.map((p) => ({ p, used: Math.round((spentOn(p) / p.budget) * 100), done: percent(p) }))
+      return rows.length ? rows.map(({ p, used, done }) => (
+        <section key={p.id} className={card}>
+          <h2 className="text-lg">{p.name}</h2>
+          <p><b>{used >= 80 && done <= 40 ? 'Red: high risk of overspending' : used - done >= 30 ? 'Amber: spending is ahead of work' : 'Green: on track'}</b></p>
+          <p>{used}% of budget spent, {done}% of work done</p>
+        </section>
+      )) : <p className={card}>No approved projects yet.</p>
+    }
+
+    if (!active.length) return <p className={card}>No approved projects yet.</p>
+
+    if (page === 'Subscriptions') {
+      return active.map((p) => {
+        const name = draft(`sn-${p.id}`).trim()
+        const monthly = Number(draft(`sm-${p.id}`))
+        const renews = draft(`sr-${p.id}`)
+        return (
+          <section key={p.id} className={`${card} space-y-2`}>
+            <h2 className="text-lg">{p.name}</h2>
+            <p>Monthly total: <b>{money((p.subs ?? []).reduce((sum, x) => sum + x.monthly, 0))}</b></p>
+            {(p.subs ?? []).map((x, i) => {
+              const days = daysBetween(today(), x.renews)
+              return (
+                <p key={i} className="flex flex-wrap justify-between gap-2">
+                  <span>{x.name}: {money(x.monthly)} a month, renews {x.renews}{days < 0 ? ' (date passed)' : days <= 14 ? ` (in ${days} days)` : ''}</span>
+                  <button className="underline" onClick={() => update(p.id, { subs: p.subs!.filter((_, n) => n !== i) }, `removed subscription ${x.name}`)}>Remove</button>
+                </p>
+              )
+            })}
+            <input className={field} placeholder="Tool or agent name" aria-label="Subscription name" value={draft(`sn-${p.id}`)} onChange={(e) => setDraft(`sn-${p.id}`, e.target.value)} />
+            <input className={field} type="number" min="1" placeholder="Monthly cost" aria-label="Monthly cost" value={draft(`sm-${p.id}`)} onChange={(e) => setDraft(`sm-${p.id}`, e.target.value)} />
+            <label className="block">Renewal date<input className={field} type="date" value={renews} onChange={(e) => setDraft(`sr-${p.id}`, e.target.value)} /></label>
+            <button className={button} disabled={!name || !(monthly > 0) || !renews} onClick={() => {
+              update(p.id, { subs: [...(p.subs ?? []), { name, monthly, renews }] }, `added subscription ${name}`)
+              setDraft(`sn-${p.id}`, ''); setDraft(`sm-${p.id}`, ''); setDraft(`sr-${p.id}`, '')
+            }}>Add subscription</button>
+          </section>
+        )
+      })
+    }
+
+    // Purchase requests: the team lead asks, Finance decides
+    return active.map((p) => {
+      const item = draft(`ri-${p.id}`).trim()
+      const amount = Number(draft(`ra-${p.id}`))
+      const type = draft(`rt-${p.id}`, 'Tool')
+      const left = p.budget - spentOn(p)
+      const requests = p.requests ?? []
+      const decide = (i: number, status: 'Accepted' | 'Rejected') => {
+        const r = requests[i]
+        update(p.id, {
+          requests: requests.map((x, n) => n === i ? { ...x, status } : x),
+          purchases: status === 'Accepted' ? [...p.purchases, { item: r.item, type: r.type, amount: r.amount }] : p.purchases,
+        }, `${status.toLowerCase()} the request for ${r.item}, ${money(r.amount)}`)
+      }
+      return (
+        <section key={p.id} className={`${card} space-y-2`}>
+          <h2 className="text-lg">{p.name}</h2>
+          <p>Remaining budget: {money(left)}</p>
+          {requests.map((r, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <span className="flex-1">{r.type}: {r.item}, {money(r.amount)} · <b>{r.status}</b></span>
+              {role === 'Finance' && r.status === 'Pending' && <>
+                <button className={button} disabled={r.amount > left} onClick={() => decide(i, 'Accepted')}>Accept</button>
+                <button className={plain} onClick={() => decide(i, 'Rejected')}>Reject</button>
+              </>}
             </div>
+          ))}
+          {!requests.length && <p className="text-[#8C8C8C]">No requests yet.</p>}
+          {role === 'Team Lead' && <>
+            <select className={field} aria-label="Type" value={type} onChange={(e) => setDraft(`rt-${p.id}`, e.target.value)}>
+              {['Tool', 'Agent', 'Other'].map((t) => <option key={t}>{t}</option>)}
+            </select>
+            <input className={field} placeholder="What do you need?" aria-label="Item" value={draft(`ri-${p.id}`)} onChange={(e) => setDraft(`ri-${p.id}`, e.target.value)} />
+            <input className={field} type="number" min="1" placeholder="Cost" aria-label="Cost" value={draft(`ra-${p.id}`)} onChange={(e) => setDraft(`ra-${p.id}`, e.target.value)} />
+            <button className={button} disabled={!item || !(amount > 0)} onClick={() => {
+              update(p.id, { requests: [...requests, { item, type, amount, status: 'Pending' }] }, `requested ${item}, ${money(amount)}`)
+              setDraft(`ri-${p.id}`, ''); setDraft(`ra-${p.id}`, '')
+            }}>Send to Finance</button>
+          </>}
+        </section>
+      )
+    })
+  }
+
+  function leadPage() {
+    const all = projects.filter(approved).flatMap((p) => p.tasks.map((t, i) => ({ p, t, i, id: `${p.id}-${i}` })))
+    type Row = (typeof all)[number]
+    const change = ({ p, i }: Row, c: Partial<Task>, entry?: string) =>
+      update(p.id, { tasks: p.tasks.map((x, n) => n === i ? { ...x, ...c } : x), members: c.who && !p.members.includes(c.who) ? [...p.members, c.who] : p.members }, entry)
+    const people = users.filter((u) => u.role === 'Member')
+    const load_ = (name: string) => all.filter((r) => r.t.who === name && !r.t.done).length
+    const empty = (text: string) => <p className={card}>{text}</p>
+    const box = (r: Row, body: ReactNode) => (
+      <section key={r.id} className={`${card} space-y-2`}>
+        <h2 className="text-lg">{r.t.title}</h2>
+        <p className="text-xs text-[#8C8C8C]">{r.p.name} · {r.t.who}</p>
+        {body}
+      </section>
+    )
+
+    if (page === 'Task assigner') {
+      const open = all.filter((r) => !r.t.done)
+      return open.length ? open.map((r) => box(r, <div className="grid gap-2 sm:grid-cols-3">
+        <label>Assigned to<select className={field} value={r.t.who} onChange={(e) => change(r, { who: e.target.value, review: undefined, proof: '', file: undefined, fileName: undefined, blocker: undefined }, `assigned ${r.t.title} to ${e.target.value}`)}>{people.map((u) => <option key={u.name} value={u.name}>{u.name}{away(u.name, r.t.due ?? r.p.due) ? ' (away on due date)' : away(u.name, today()) ? ' (away today)' : ''}</option>)}</select></label>
+        <label>Due date<input type="date" className={field} value={r.t.due ?? r.p.due} onChange={(e) => change(r, { due: e.target.value })} /></label>
+        <label>Priority<select className={field} value={r.t.priority ?? 'Medium'} onChange={(e) => change(r, { priority: e.target.value })}>{['High', 'Medium', 'Low'].map((x) => <option key={x}>{x}</option>)}</select></label>
+      </div>)) : empty('No open tasks.')
+    }
+
+    if (page === 'Proof review') {
+      const waiting = all.filter((r) => r.t.review === 'submitted')
+      return waiting.length ? waiting.map((r) => box(r, <>
+        {r.t.proof && <p className="break-all">Proof: {r.t.proof}</p>}
+        {r.t.file && <a className="underline" href={r.t.file} download={r.t.fileName}>{r.t.fileName}</a>}
+        <input className={field} aria-label="Comment" placeholder="Comment (needed to send back)" value={draft(`c-${r.id}`)} onChange={(e) => setDraft(`c-${r.id}`, e.target.value)} />
+        <div className="flex gap-2">
+          <button className={button} onClick={() => change(r, { done: true, doneOn: today(), review: undefined, blocker: undefined }, `approved ${r.t.title}`)}>Approve</button>
+          <button className={plain} disabled={!draft(`c-${r.id}`).trim()} onClick={() => { change(r, { review: 'returned', comment: draft(`c-${r.id}`).trim() }, `sent back ${r.t.title}`); setDraft(`c-${r.id}`, '') }}>Send back</button>
+        </div>
+      </>)) : empty('No proofs waiting.')
+    }
+
+    if (page === 'Blockers') {
+      const stuck = all.filter((r) => r.t.blocker)
+      return stuck.length ? stuck.map((r) => box(r, <>
+        <p>{r.t.blocker}{r.t.escalated && ' (with manager)'}</p>
+        <div className="flex gap-2">
+          <button className={button} onClick={() => change(r, { blocker: undefined, escalated: false }, `resolved the blocker on ${r.t.title}`)}>Resolved</button>
+          <button className={plain} disabled={r.t.escalated} onClick={() => change(r, { escalated: true }, `passed the blocker on ${r.t.title} to the manager`)}>Pass to manager</button>
+        </div>
+      </>)) : empty('Nobody is stuck.')
+    }
+
+    if (page === 'Kanban') {
+      const column = (t: Task) => t.done ? 'Done' : t.review === 'submitted' ? 'In review' : t.proof || t.file || t.note ? 'In progress' : 'To do'
+      return <div className="grid gap-3 sm:grid-cols-4">{['To do', 'In progress', 'In review', 'Done'].map((name) => (
+        <div key={name}>
+          <h2 className="mb-2 text-lg">{name}</h2>
+          {all.filter((r) => column(r.t) === name).map((r) => <p key={r.id} className={card}><b className="block">{r.t.title}</b><span className="text-xs">{r.t.who} · {r.p.name}</span></p>)}
+        </div>
+      ))}</div>
+    }
+
+    if (page === 'Standup') {
+      const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA')
+      const said = (name: string, date: string) => projects.flatMap((p) => p.reports ?? []).filter((r) => r.who === name && r.date === date).map((r) => `${r.task}: ${r.text}`).join('; ') || 'No report'
+      return people.map((u) => (
+        <section key={u.name} className={card}>
+          <h2 className="text-lg">{u.name}</h2>
+          <p>Yesterday: {said(u.name, yesterday)}</p>
+          <p>Today: {said(u.name, today())}</p>
+          <p>Still to do: {all.filter((r) => r.t.who === u.name && !r.t.done).map((r) => r.t.title).join(', ') || 'Nothing'}</p>
+          <p>Blockers: {all.filter((r) => r.t.who === u.name && r.t.blocker).map((r) => r.t.blocker).join(', ') || 'None'}</p>
+        </section>
+      ))
+    }
+
+    // Skill match: most matching keywords first, then the lightest workload
+    const open = all.filter((r) => !r.t.done)
+    return open.length ? open.map((r) => {
+      const score = (name: string) => skills[name].filter((k) => r.t.title.toLowerCase().includes(k)).length
+      const free = people.filter((u) => !away(u.name, today()) && !away(u.name, r.t.due ?? r.p.due))
+      if (!free.length) return box(r, <p>Everyone is on leave today or on the due date.</p>)
+      const best = [...free].sort((a, b) => score(b.name) - score(a.name) || load_(a.name) - load_(b.name))[0].name
+      return box(r, <>
+        <p>Suggested: <b>{best}</b> ({score(best) ? 'skills match' : 'no skill match, lighter workload'}, {load_(best)} open tasks)</p>
+        {best !== r.t.who && <button className={button} onClick={() => change(r, { who: best, review: undefined, proof: '', file: undefined, fileName: undefined, blocker: undefined }, `assigned ${r.t.title} to ${best}`)}>Assign to {best}</button>}
+      </>)
+    }) : empty('No open tasks.')
+  }
+
+  function memberPage() {
+    const me = role === 'Admin' ? draft('viewAs', 'Arun Kumar') : user!.name
+    const mineProjects = projects.filter((p) => p.status === 'members' && p.members.includes(me))
+    const mine = mineProjects.flatMap((p) => p.tasks.map((t, i) => ({ p, t, i, due: t.due ?? p.due })).filter((r) => r.t.who === me))
+    const change = (p: Project, i: number, c: Partial<Task>) => update(p.id, { tasks: p.tasks.map((x, n) => n === i ? { ...x, ...c } : x) })
+    const empty = (text: string) => <p className={card}>{text}</p>
+
+    if (page === 'My day') {
+      const rank = (r: (typeof mine)[number]) => r.t.review === 'returned' ? 0 : r.due < today() ? 1 : 2
+      const priority: Record<string, number> = { High: 0, Medium: 1, Low: 2 }
+      const open = mine.filter((r) => !r.t.done).sort((a, b) => rank(a) - rank(b) || priority[a.t.priority ?? 'Medium'] - priority[b.t.priority ?? 'Medium'] || a.due.localeCompare(b.due))
+      return open.length ? open.map((r) => (
+        <section key={r.p.id + r.i} className={card}>
+          <h2 className="text-lg">{r.t.title}</h2>
+          <p>{r.p.name} · {r.t.priority ?? 'Medium'} priority · Due {r.due}</p>
+          <p className="text-[#FF98A2]">{r.t.review === 'returned' ? `Sent back: ${r.t.comment}` : r.due < today() ? 'Overdue' : r.t.review === 'submitted' ? 'Waiting for review' : ''}</p>
+        </section>
+      )) : empty('Nothing left to do.')
+    }
+
+    if (page === 'Focus timer') {
+      const running = mine.some((r) => r.t.startedAt)
+      return mine.length ? mine.map((r) => {
+        const total = (r.t.seconds ?? 0) + (r.t.startedAt ? Math.floor((Date.now() - r.t.startedAt) / 1000) : 0)
+        return (
+          <section key={r.p.id + r.i} className={`${card} flex flex-wrap items-center gap-3`}>
+            <span className="flex-1"><b>{r.t.title}</b> · {r.p.name}</span>
+            <span className="font-mono text-lg">{Math.floor(total / 3600)}h {Math.floor(total / 60) % 60}m {total % 60}s</span>
+            {r.t.startedAt
+              ? <button className={button} onClick={() => change(r.p, r.i, { seconds: total, startedAt: undefined })}>Stop</button>
+              : <button className={plain} disabled={running || r.t.done} onClick={() => change(r.p, r.i, { startedAt: Date.now() })}>Start</button>}
+          </section>
+        )
+      }) : empty('No tasks to time.')
+    }
+
+    if (page === 'My progress') {
+      const done = mine.filter((r) => r.t.done)
+      const week = done.filter((r) => daysBetween(r.t.doneOn!, today()) < 7).length
+      const onTime = done.length ? `${Math.round((done.filter((r) => r.t.doneOn! <= r.due).length / done.length) * 100)}%` : 'No data'
+      const dates = new Set(projects.flatMap((p) => p.reports ?? []).filter((r) => r.who === me).map((r) => r.date))
+      const day = new Date()
+      if (!dates.has(today())) day.setDate(day.getDate() - 1)
+      let streak = 0
+      while (dates.has(day.toLocaleDateString('en-CA'))) { streak++; day.setDate(day.getDate() - 1) }
+      return (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Stat label="Completed in the last 7 days" value={week} />
+          <Stat label="Done on time" value={onTime} />
+          <Stat label="Reporting streak" value={`${streak} days`} />
+        </div>
+      )
+    }
+
+    if (page === 'Feedback inbox') {
+      const items = [
+        ...mine.filter((r) => r.t.review === 'returned').map((r) => `Sent back, ${r.t.title}: ${r.t.comment}`),
+        ...mine.filter((r) => r.t.done).map((r) => `Approved, ${r.t.title} on ${r.t.doneOn}`),
+        ...mineProjects.flatMap((p) => (p.updates ?? []).map((u) => `${p.name}, ${u}`)),
+      ]
+      return items.length ? items.map((text, i) => <p key={i} className={card}>{text}</p>) : empty('No feedback yet.')
+    }
+
+    if (page === 'Ask a teammate') {
+      return mineProjects.length ? mineProjects.map((p) => {
+        const mates = p.members.filter((m) => m !== me)
+        const to = draft(`to-${p.id}`, mates[0])
+        const question = draft(`q-${p.id}`).trim()
+        const help = p.help ?? []
+        return (
+          <section key={p.id} className={`${card} space-y-2`}>
+            <h2 className="text-lg">{p.name}</h2>
+            {help.map((h, i) => (h.from === me || h.to === me) && (
+              <div key={i}>
+                <p>{h.from} asked {h.to}: {h.question}</p>
+                {h.answer ? <p>Answer: {h.answer}</p> : h.to === me && (
+                  <div className="flex gap-2">
+                    <input className={field} aria-label="Your answer" placeholder="Your answer" value={draft(`an-${p.id}-${i}`)} onChange={(e) => setDraft(`an-${p.id}-${i}`, e.target.value)} />
+                    <button className={button} disabled={!draft(`an-${p.id}-${i}`).trim()} onClick={() => update(p.id, { help: help.map((x, n) => n === i ? { ...x, answer: draft(`an-${p.id}-${i}`).trim() } : x) })}>Reply</button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {mates.length ? <>
+              <select className={field} aria-label="Teammate" value={to} onChange={(e) => setDraft(`to-${p.id}`, e.target.value)}>{mates.map((m) => <option key={m}>{m}</option>)}</select>
+              <input className={field} aria-label="Question" placeholder="What do you need help with?" value={draft(`q-${p.id}`)} onChange={(e) => setDraft(`q-${p.id}`, e.target.value)} />
+              <button className={button} disabled={!question} onClick={() => { update(p.id, { help: [...help, { from: me, to, question }] }); setDraft(`q-${p.id}`, '') }}>Ask</button>
+            </> : <p>No teammates on this project.</p>}
+          </section>
+        )
+      }) : empty('No projects yet.')
+    }
+
+    // Leave planner
+    const mineLeave = leaves[me] ?? []
+    const date = draft('leave')
+    return (
+      <section className={`${card} space-y-3`}>
+        <label className="block">Day you’re away<input type="date" min={today()} className={field} value={date} onChange={(e) => setDraft('leave', e.target.value)} /></label>
+        <button className={button} disabled={!date || mineLeave.includes(date)} onClick={() => { setLeaves({ ...leaves, [me]: [...mineLeave, date].sort() }); setDraft('leave', '') }}>Add leave</button>
+        {mineLeave.map((d) => <p key={d} className="flex justify-between">{d}<button className="underline" onClick={() => setLeaves({ ...leaves, [me]: mineLeave.filter((x) => x !== d) })}>Remove</button></p>)}
+      </section>
+    )
+  }
+
+  function roleChart(): Chart {
+    const active = visible.filter(approved)
+    const tasks = active.flatMap((p) => p.tasks)
+    const states = (list: Task[]): Chart['groups'][number]['bars'] => ([
+      ['To do', list.filter((t) => !t.done && !t.review && !t.proof && !t.note).length, 'bg-[#8C8C8C]'],
+      ['In progress', list.filter((t) => !t.done && t.review !== 'submitted' && (t.review || t.proof || t.note)).length, 'bg-sky-400'],
+      ['In review', list.filter((t) => !t.done && t.review === 'submitted').length, 'bg-amber-400'],
+      ['Done', list.filter((t) => t.done).length, 'bg-emerald-400'],
+    ] as [string, number, string][]).map(([label, n, color]) => [label, n, String(n), color])
+
+    if (role === 'CEO') return { title: 'Budget vs expected revenue', note: 'A green bar much longer than the pink one means the project is worth funding.', groups: visible.filter((p) => p.status !== 'rejected').map((p) => ({ name: p.name, bars: [['Budget', p.budget, money(p.budget), 'bg-[#FF98A2]'], ['Revenue', p.revenue, money(p.revenue), 'bg-emerald-400']] })) }
+    if (role === 'Finance') return { title: 'Budget, spending and savings', note: 'Blue is the approved money, pink is spent, green is left over.', groups: active.map((p) => ({ name: p.name, bars: [['Budget', p.budget, money(p.budget), 'bg-sky-400'], ['Spent', spentOn(p), money(spentOn(p)), 'bg-[#FF98A2]'], ['Savings', Math.max(0, p.budget - spentOn(p)), money(p.budget - spentOn(p)), 'bg-emerald-400']] })) }
+    if (role === 'Team Lead') return { title: 'Team workload: open tasks', note: 'A longer bar means that person has more unfinished tasks.', groups: tasks.length ? [{ name: '', bars: users.filter((u) => u.role === 'Member').map((u) => { const n = tasks.filter((t) => t.who === u.name && !t.done).length; return [u.name, n, String(n), 'bg-sky-400'] }) }] : [] }
+    if (role === 'Member') { const mine = tasks.filter((t) => t.who === user!.name); return { title: 'My tasks by stage', note: 'How many of your tasks are waiting, being worked on, under review or finished.', groups: mine.length ? [{ name: '', bars: states(mine) }] : [] } }
+    return { title: 'All tasks by stage', note: 'How all the work is spread from not started to finished.', groups: tasks.length ? [{ name: '', bars: states(tasks) }] : [] }
+  }
+
+  function content() {
+    if (['My day', 'Focus timer', 'My progress', 'Feedback inbox', 'Ask a teammate', 'Leave planner'].includes(page)) return memberPage()
+    if (['Task assigner', 'Proof review', 'Blockers', 'Kanban', 'Standup', 'Skill match'].includes(page)) return leadPage()
+    if (['Value score', 'Purchase requests', 'Overspend alerts', 'Subscriptions'].includes(page)) return financePage()
+    if (['Daily brief', 'Risk radar', 'Approval tracker', 'Workload', 'Budget what-if'].includes(page)) return managerPage()
+    if (page === 'Assign project') return assignPage()
+    if (page === 'Budget') return budgetPage()
+    if (page === 'History') return projects.map((p) => details(p, <ul className="text-xs">{p.log.map((l, i) => <li key={i}>{l}</li>)}</ul>))
+    if (page === 'Approvals') {
+      const waiting = projects.filter((p) => p.status === 'ceo')
+      return waiting.length ? waiting.map((p) => details(p, reviewActions(p))) : <p className={card}>Nothing is waiting for your approval.</p>
+    }
+    if (page === 'Daily progress') return progressPage()
+    if (page === 'Tasks') return visible.filter(approved).map((p) => <section key={p.id} className={card}><h2 className="font-bold">{p.name}</h2>{taskRows(p)}</section>)
+    if (page === 'Teams' || page === 'Team') {
+      return users.filter((u) => u.role === 'Member').map((u) => (
+        <section key={u.email} className={card}>
+          <h2 className="font-bold">{u.name}</h2>
+          <p className="text-xs">{u.email} · Team lead: Divya Nair</p>
+          {projects.filter(approved).flatMap((p) => p.tasks.filter((t) => t.who === u.name).map((t) => (
+            <p key={p.id + t.title} className="mt-1 text-xs">{p.name}: {t.title}, {t.done ? 'done' : 'in progress'}{t.note && `. Update: ${t.note}`}</p>
+          )))}
+        </section>
+      ))
+    }
+    if (!visible.length) return <p className={card}>No projects yet.</p>
+    return visible.map((p) => details(p, <>
+      {role === 'Finance' && p.status === 'finance' && reviewActions(p)}
+      {role === 'Manager' && ['revise', 'rejected'].includes(p.status) && <p className="text-xs text-[#FF98A2]">{p.log[p.log.length - 1]}</p>}
+      {role === 'Team Lead' && p.status === 'lead' && <button className={button} onClick={() => update(p.id, { status: 'members' }, 'sent the project to members')}>Send to members</button>}
+
+    </>))
+  }
+
+  return (
+    <div className="min-h-screen bg-transparent text-[#EFEFEF]">
+      <button onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen} className={`${plain} fixed right-3 top-3 z-30 lg:hidden`}>{menuOpen ? 'Close' : 'Menu'}</button>
+      <aside className={`fixed inset-y-0 left-0 z-20 w-60 flex-col border-r border-[#EFEFEF]/20 bg-black text-sm lg:flex ${menuOpen ? 'flex' : 'hidden'}`}>
+        <b className="wordmark px-4 py-4 text-4xl">northstar</b>
+        <nav className="flex-1 space-y-3 overflow-y-auto px-3 pb-3">
+          {pages[role].map((name) => (
+            <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => { setPage(name); setMenuOpen(false) }} className={`block w-full rounded-2xl px-4 py-2.5 text-left ${page === name ? 'bg-[#FF98A2] font-black text-black' : 'hover:text-[#FF98A2]'}`}>{name}</button>
+          ))}
+        </nav>
+        <div className="space-y-3 border-t border-[#EFEFEF]/20 p-4">
+          <div className="flex items-center gap-2">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FF98A2] text-xs font-black text-black">{initials(user.name)}</span>
+            <span className="leading-tight"><b className="block">{user.name}</b><span className="text-xs text-[#8C8C8C]">{role}</span></span>
           </div>
+          <button className="w-full text-xs underline" onClick={() => {
+            if (!window.confirm('Replace all saved projects and leave with sample data?')) return
+            setProjects(withDates<Project[]>(data.sampleProjects)); setLeaves(withDates<Record<string, string[]>>(data.sampleLeaves)); setDrafts({}); setChoice(''); setMenuOpen(false)
+          }}>Load sample data</button>
+          <button onClick={() => { setMenuOpen(false); signOut() }} className={`${plain} w-full`}>Sign out</button>
         </div>
       </aside>
-
-      <main className="min-h-screen lg:pl-[248px]">
-        <header className="sticky top-0 z-20 flex h-[72px] items-center justify-between border-b border-[#e9ebe7] bg-white/90 px-4 backdrop-blur-md sm:px-7 lg:px-9">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setMobileNavOpen(true)} aria-label="Open menu" className="rounded-lg p-2 text-[#656c63] hover:bg-[#f3f4f1] lg:hidden"><Menu size={19} /></button>
-            <div className="hidden items-center gap-2 text-xs text-[#9ba097] sm:flex"><span>Northstar Studio</span><span>/</span><span className="font-medium text-[#545b51]">{activeModule}</span></div>
-            <div className="text-sm font-semibold sm:hidden">{activeModule}</div>
-          </div>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <label className="hidden h-9 items-center gap-2 rounded-lg border border-[#e9ebe7] px-3 sm:flex">
-              <Search size={15} className="text-[#a2a69e]" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search anything..." className="w-32 bg-transparent text-xs outline-none placeholder:text-[#a2a69e] lg:w-44" />
-              <kbd className="rounded border border-[#eceee9] px-1 py-0.5 text-[9px] text-[#9ba097]">⌘ K</kbd>
-            </label>
-            <button onClick={() => setMobileSearchOpen(!mobileSearchOpen)} aria-label="Search" className="rounded-lg p-2 text-[#777e74] hover:bg-[#f3f4f1] sm:hidden"><Search size={18} /></button>
-            <div className="relative"><button onClick={() => setNotificationsOpen(!notificationsOpen)} aria-label="Notifications" aria-expanded={notificationsOpen} className="relative rounded-lg p-2 text-[#777e74] hover:bg-[#f3f4f1]"><Bell size={18} /><span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full border-2 border-white bg-[#e88364]" /></button>{notificationsOpen && <div className="absolute right-0 top-11 z-30 w-72 rounded-xl border border-[#e8eae5] bg-white p-4 shadow-xl"><div className="flex items-center justify-between"><p className="text-sm font-semibold">Notifications</p><button onClick={() => setNotificationsOpen(false)} className="text-[10px] font-medium text-[#667960]">Close</button></div><div className="mt-3 space-y-3 text-xs text-[#697066]"><p className="rounded-lg bg-[#f6f7f4] p-2.5">Jordan Lee updated Homepage concepts <span className="mt-1 block text-[10px] text-[#a0a59c]">12 minutes ago</span></p><p className="rounded-lg bg-[#f6f7f4] p-2.5">A project milestone is coming up this week <span className="mt-1 block text-[10px] text-[#a0a59c]">Today</span></p></div></div>}</div>
-            <span className="hidden h-6 w-px bg-[#e9ebe7] sm:block" />
-            <div className="relative"><button onClick={() => setProfileOpen(!profileOpen)} aria-label="Open profile menu" aria-expanded={profileOpen} className={`grid h-8 w-8 place-items-center rounded-full text-[10px] font-bold ${currentUser.color}`}>{currentUser.initials}</button>{profileOpen && <div className="absolute right-0 top-11 z-30 w-52 rounded-xl border border-[#e8eae5] bg-white p-2 shadow-xl"><div className="border-b border-[#eff0ed] px-2 py-2"><p className="text-xs font-semibold">{currentUser.name}</p><p className="mt-1 truncate text-[10px] text-[#92978f]">{currentUser.email}</p></div><button onClick={handleSignOut} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs text-[#666d63] hover:bg-[#f5f6f3]"><LogOut size={14} />Sign out</button></div>}</div>
-          </div>
-        </header>
-
-        {mobileSearchOpen && <div className="border-b border-[#e9ebe7] bg-white px-4 py-3 sm:hidden"><label className="flex h-10 items-center gap-2 rounded-lg border border-[#e9ebe7] px-3"><Search size={15} className="text-[#a2a69e]" /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search projects..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" /><button onClick={() => { setMobileSearchOpen(false); setQuery('') }} aria-label="Close search"><X size={15} /></button></label></div>}
-        <div className="mx-auto max-w-[1440px] px-4 py-7 sm:px-7 sm:py-8 lg:px-9">
-          {notice && <div role="status" className="mb-4 flex items-center justify-between rounded-lg border border-[#dce8d4] bg-[#f0f5ec] px-4 py-2.5 text-xs text-[#405438]">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss message"><X size={14} /></button></div>}
-          <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div><p className="mb-1.5 text-xs font-medium text-[#92988e]">Monday, June 23, 2025</p><h1 className="text-[25px] font-semibold tracking-[-0.04em] sm:text-[28px]">{title.title}</h1><p className="mt-1.5 text-[13px] text-[#8b9187]">{title.subtitle}</p></div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => setDateRange((current) => current === 'This week' ? 'This month' : current === 'This month' ? 'All time' : 'This week')} className="flex h-9 items-center gap-2 rounded-lg border border-[#e6e8e3] bg-white px-3 text-xs font-medium text-[#60675d] hover:bg-[#fafbf9]"><CalendarDays size={14} />{dateRange}<ChevronDown size={13} /></button>
-              {!isFinance && <button onClick={openCreateDialog} className="flex h-9 items-center gap-2 rounded-lg bg-[#344538] px-3 text-xs font-semibold text-white shadow-sm hover:bg-[#405642]"><Plus size={15} />{isContributor ? 'Add task' : 'New project'}</button>}
+      <main className="lg:pl-60">
+        <div className="mx-auto max-w-5xl space-y-6 px-4 pb-6 pt-20 lg:pt-6">
+          <div><h1 className="border-l-4 border-[#FF98A2] pl-4 text-5xl sm:text-6xl">{page}</h1><p className="mt-3 text-sm text-[#EFEFEF]/80">{about[page]}</p></div>
+          {page === pages[role][0] && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Stat label="Projects" value={visible.length} />
+              <Stat label="Awaiting decision" value={visible.filter((p) => p.status === 'finance' || p.status === 'ceo').length} />
+              <Stat label="Approved" value={visible.filter(approved).length} />
+              <Stat label="Tasks done" value={`${visible.filter(approved).flatMap((p) => p.tasks).filter((t) => t.done).length}/${visible.filter(approved).flatMap((p) => p.tasks).length}`} />
             </div>
-          </div>
-
-          {activeModule === 'Overview' ? <>
-            <section className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isFinance ? 'xl:grid-cols-3' : 'xl:grid-cols-4'}`} aria-label="Key metrics">
-              <MetricCard title={isContributor ? 'My open tasks' : isFinance ? 'Total budget' : 'Active projects'} value={isContributor ? '8' : isFinance ? '$284,500' : '12'} note={isContributor ? '3 due this week' : isFinance ? 'Across 12 projects' : '+2 from last month'} trend={isFinance ? 'On plan' : '+12.5%'} positive={!isFinance} icon={FolderKanban} iconColor="bg-violet-50 text-violet-600" />
-              <MetricCard title={isFinance ? 'Spent to date' : 'Tasks completed'} value={isFinance ? '$168,240' : isContributor ? '24' : '84'} note={isFinance ? '59% of total budget' : 'This month'} trend={isFinance ? '59%' : '+8.2%'} positive icon={Check} iconColor="bg-emerald-50 text-emerald-600" />
-              <MetricCard title={isFinance ? 'Remaining' : 'Team velocity'} value={isFinance ? '$116,260' : isContributor ? '92%' : '92%'} note={isFinance ? 'Across active projects' : 'Average sprint completion'} trend={isFinance ? '41%' : '+4.6%'} positive icon={Target} iconColor="bg-sky-50 text-sky-600" />
-              {!isFinance && <MetricCard title={isContributor ? 'Hours this week' : 'Team members'} value={isContributor ? '31.5h' : '18'} note={isContributor ? 'of 40h weekly goal' : 'Across 4 departments'} trend={isContributor ? '+2.5h' : '+3 new'} positive icon={Users} iconColor="bg-orange-50 text-orange-600" />}
-            </section>
-
-            <section className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[1.55fr_1fr]">
-              <div className="rounded-xl border border-[#e9ebe7] bg-white">
-                <div className="flex items-center justify-between border-b border-[#eff0ed] px-5 py-4">
-                  <div><h2 className="text-sm font-semibold">{isFinance ? 'Project budgets' : isContributor ? 'My projects' : 'Project overview'}</h2><p className="mt-1 text-[11px] text-[#979c93]">{isFinance ? 'Budget utilization across active work' : 'Your team’s active work at a glance'}</p></div>
-                  <button onClick={() => setActiveModule(isFinance ? 'Budget' : 'Projects')} className="flex items-center gap-1 text-[11px] font-semibold text-[#667960] hover:text-[#344538]">View all<ArrowRight size={13} /></button>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[550px] text-left">
-                    <thead><tr className="text-[10px] font-medium uppercase tracking-[0.1em] text-[#a0a59c]"><th className="px-5 py-3">Project</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Progress</th><th className="px-3 py-3">Due date</th><th className="px-5 py-3"></th></tr></thead>
-                    <tbody>{shownProjects.map((project) => <tr key={project.code} className="border-t border-[#f0f1ee]">
-                      <td className="px-5 py-3.5"><div className="flex items-center gap-2.5"><span className={`h-8 w-1 rounded-full ${project.color}`} /><span><span className="block text-xs font-semibold text-[#444a42]">{project.name}</span><span className="mt-0.5 block text-[10px] text-[#a1a69e]">{project.code}</span></span></div></td>
-                      <td className="px-3 py-3.5"><span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-medium ${project.status === 'At risk' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}><span className={`h-1.5 w-1.5 rounded-full ${project.status === 'At risk' ? 'bg-amber-500' : 'bg-emerald-500'}`} />{project.status}</span></td>
-                      <td className="px-3 py-3.5"><div className="flex items-center gap-2"><div className="h-1.5 w-16 overflow-hidden rounded-full bg-[#edf0eb]"><div style={{ width: `${project.progress}%` }} className={`h-full rounded-full ${project.color}`} /></div><span className="text-[10px] text-[#7e857b]">{project.progress}%</span></div></td>
-                      <td className="px-3 py-3.5 text-[11px] text-[#737a70]">{project.due}</td>
-                      <td className="px-4 py-3.5"><div className="flex -space-x-1.5">{project.people.slice(0, 3).map((person, index) => <span key={person} className={`grid h-6 w-6 place-items-center rounded-full border-2 border-white text-[8px] font-bold ${['bg-violet-100 text-violet-700', 'bg-emerald-100 text-emerald-700', 'bg-amber-100 text-amber-700'][index]}`}>{person}</span>)}</div></td>
-                    </tr>)}</tbody>
-                  </table>
-                  {shownProjects.length === 0 && <p className="px-5 py-8 text-center text-xs text-[#92978f]">No projects match your search.</p>}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#e9ebe7] bg-white">
-                <div className="flex items-center justify-between border-b border-[#eff0ed] px-5 py-4"><div><h2 className="text-sm font-semibold">{isFinance ? 'Budget by project' : 'My tasks'}</h2><p className="mt-1 text-[11px] text-[#979c93]">{isFinance ? 'Spend against planned budget' : 'Your upcoming priorities'}</p></div><button aria-label="More task options" className="rounded-md p-1 text-[#92978f] hover:bg-[#f5f6f3]"><MoreHorizontal size={17} /></button></div>
-                {!isFinance ? <div className="divide-y divide-[#f0f1ee]">{taskItems.slice(0, 4).map((task) => <div key={task.title} className="flex items-start gap-3 px-5 py-3.5">
-                  <button onClick={() => toggleTask(task.title)} aria-label={task.done ? 'Mark task incomplete' : 'Mark task complete'} aria-pressed={task.done} className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${task.done ? 'border-[#819477] bg-[#819477] text-white' : 'border-[#d9dcd5] hover:border-[#829477]'}`}>{task.done && <Check size={10} />}</button>
-                  <div className="min-w-0 flex-1"><p className={`truncate text-xs font-medium ${task.done ? 'text-[#a1a69e] line-through' : 'text-[#4b5149]'}`}>{task.title}</p><div className="mt-1.5 flex items-center gap-2"><span className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${task.color}`}>{task.project}</span><span className="flex items-center gap-1 text-[10px] text-[#a1a69e]"><Clock3 size={10} />{task.date}</span></div></div>
-                </div>)}</div> : <div className="space-y-4 px-5 py-5">{projects.map((project, index) => <div key={project.code}><div className="mb-1.5 flex justify-between text-xs"><span className="font-medium text-[#51574e]">{project.name}</span><span className="text-[#8e948a]">${[42500, 31800, 18600][index].toLocaleString()} / ${[60000, 50000, 25000][index].toLocaleString()}</span></div><div className="h-1.5 overflow-hidden rounded-full bg-[#edf0eb]"><div className={`h-full rounded-full ${project.color}`} style={{ width: `${[71, 64, 74][index]}%` }} /></div></div>)}</div>}
-                <button onClick={() => setActiveModule(isFinance ? 'Budget' : 'My tasks')} className="flex w-full items-center justify-center gap-1 border-t border-[#eff0ed] py-3 text-[11px] font-semibold text-[#667960] hover:bg-[#fafbf9]">{isFinance ? 'Open budget report' : 'View all tasks'}<ArrowRight size={13} /></button>
-              </div>
-            </section>
-
-            <section className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[1.55fr_1fr]">
-              {!isContributor && <div className="rounded-xl border border-[#e9ebe7] bg-white">
-                <div className="flex items-center justify-between border-b border-[#eff0ed] px-5 py-4"><div><h2 className="text-sm font-semibold">Team activity</h2><p className="mt-1 text-[11px] text-[#979c93]">The latest updates from your workspace</p></div><button onClick={() => setActiveModule(role === 'Finance' ? 'Reports' : 'Team')} className="text-[11px] font-semibold text-[#667960] hover:text-[#344538]">See activity</button></div>
-                <div className="divide-y divide-[#f0f1ee]">{activityItems.slice(0, isFinance ? 2 : 3).map((item, index) => <div key={index} className="flex items-center gap-3 px-5 py-3.5"><span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-[9px] font-bold ${item.color}`}>{item.initials}</span><p className="flex-1 text-xs leading-5 text-[#747b71]">{item.text}</p><span className="whitespace-nowrap text-[10px] text-[#a2a69e]">{item.time}</span></div>)}</div>
-              </div>}
-              <div className={`rounded-xl border border-[#e9ebe7] bg-white ${isContributor ? 'xl:col-span-2' : ''}`}>
-                <div className="flex items-center justify-between border-b border-[#eff0ed] px-5 py-4"><div><h2 className="text-sm font-semibold">Upcoming</h2><p className="mt-1 text-[11px] text-[#979c93]">Key dates to keep on your radar</p></div><button onClick={() => setActiveModule('Calendar')} aria-label="Open calendar" className="rounded-md p-1.5 text-[#8c9388] hover:bg-[#f5f6f3]"><CalendarDays size={16} /></button></div>
-                <div className="divide-y divide-[#f0f1ee]">{[
-                  { day: '24', month: 'JUN', title: 'Design review', detail: 'Website redesign · 10:00 AM', tone: 'bg-violet-50 text-violet-700' },
-                  { day: '26', month: 'JUN', title: 'Sprint planning', detail: 'Mobile app launch · 2:30 PM', tone: 'bg-sky-50 text-sky-700' },
-                  { day: '28', month: 'JUN', title: 'Website v2 milestone', detail: 'Website redesign · All day', tone: 'bg-orange-50 text-orange-700' },
-                ].slice(0, isContributor ? 2 : 3).map((event) => <div key={event.title} className="flex items-center gap-3 px-5 py-3"><span className={`grid h-9 w-10 shrink-0 place-items-center rounded-lg ${event.tone}`}><span className="text-[8px] font-bold leading-3">{event.month}</span><span className="text-sm font-semibold leading-4">{event.day}</span></span><div><p className="text-xs font-semibold text-[#4d534b]">{event.title}</p><p className="mt-1 text-[10px] text-[#969b93]">{event.detail}</p></div></div>)}</div>
-              </div>
-            </section>
-
-            <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#a4a9a0]"><span>Showing demo workspace data · Role: {role}</span><span className="flex items-center gap-1.5"><ShieldCheck size={12} />Permissions are role-based in this preview</span></footer>
-          </> : <ModulePanel module={activeModule} role={role} items={activeModule === 'Projects' ? projectItems.map((item) => `${item.name} · ${item.status} · ${item.progress}% complete`) : activeModule === 'My tasks' ? taskItems.map((item) => `${item.title} · ${item.project} · ${item.date}${item.done ? ' · Complete' : ''}`) : undefined} onGoOverview={() => setActiveModule('Overview')} onItemClick={(item) => setNotice(`Opened: ${item}`)} />}
+          )}
+          {role === 'Admin' && <p className={card}>View only: you can review everything, but not change it.</p>}
+          {role === 'Admin' && ['My day', 'Focus timer', 'My progress', 'Feedback inbox', 'Ask a teammate', 'Leave planner'].includes(page) && (
+            <label className="block text-sm">Viewing member
+              <select className={field} value={draft('viewAs', 'Arun Kumar')} onChange={(e) => setDraft('viewAs', e.target.value)}>
+                {users.filter((u) => u.role === 'Member').map((u) => <option key={u.name}>{u.name}</option>)}
+              </select>
+            </label>
+          )}
+          {role !== 'Manager' && page === pages[role][0] && <BarChart {...roleChart()} />}
+          <AddTask
+            key={user.email}
+            projects={visible.filter(approved)}
+            people={role === 'Member' ? [user.name] : users.filter((u) => u.role === 'Member').map((u) => u.name)}
+            onAdd={(p, title, who, due) => update(p.id, {
+              tasks: [...p.tasks, { title, who, done: false, note: '', due: due || undefined }],
+              members: p.members.includes(who) ? p.members : [...p.members, who],
+            }, `added task ${title} for ${who}`)}
+          />
+          <fieldset disabled={role === 'Admin'} className="min-w-0 space-y-6">{content()}</fieldset>
         </div>
       </main>
-      {showCreateDialog && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeCreateDialog() }}><section role="dialog" aria-modal="true" aria-labelledby="create-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between"><div><h2 id="create-title" className="text-lg font-semibold">{isContributor ? 'Create a task' : 'Create a project'}</h2><p className="mt-1 text-xs text-[#858b81]">This demo saves changes in the current browser session.</p></div><button onClick={closeCreateDialog} aria-label="Close dialog" className="rounded-lg p-2 text-[#858b81] hover:bg-[#f4f5f2]"><X size={17} /></button></div><form onSubmit={submitCreate} className="mt-5"><label htmlFor="create-name" className="mb-2 block text-xs font-semibold">{isContributor ? 'Task name' : 'Project name'}</label><input id="create-name" autoFocus required value={isContributor ? newTaskTitle : newProjectName} onChange={(event) => isContributor ? setNewTaskTitle(event.target.value) : setNewProjectName(event.target.value)} placeholder={isContributor ? 'e.g. Prepare project notes' : 'e.g. Product launch'} className="h-11 w-full rounded-lg border border-[#e2e5de] px-3 text-sm outline-none focus:border-[#829477] focus:ring-4 focus:ring-[#829477]/10" /><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={closeCreateDialog} className="rounded-lg border border-[#e2e5de] px-3 py-2 text-xs font-semibold text-[#61685e] hover:bg-[#f8f9f7]">Cancel</button><button type="submit" className="rounded-lg bg-[#344538] px-3 py-2 text-xs font-semibold text-white hover:bg-[#405642]">Create {isContributor ? 'task' : 'project'}</button></div></form></section></div>}
+      <StarBot
+        key={user.email}
+        updates={updates}
+        answers={[
+          { q: 'What’s first?', a: open[0] ? `${open[0].title} (${open[0].who})` : 'Nothing is waiting.' },
+          { q: 'What’s at risk?', a: visible.filter((p) => approved(p) && risk(p).level !== 'Green').map((p) => `${p.name}: ${risk(p).why}`).join('. ') || 'Nothing is at risk.' },
+          { q: 'Who’s free?', a: users.filter((u) => u.role === 'Member' && !away(u.name, today()) && !projects.some((p) => approved(p) && p.tasks.some((t) => t.who === u.name && !t.done))).map((u) => u.name).join(', ') || 'Everyone is busy or away.' },
+        ]}
+        projects={visible.filter(approved).map((p) => ({ name: p.name, done: p.tasks.filter((t) => t.done).length, total: p.tasks.length }))}
+        worried={open.some((t) => t.blocker || (t.due !== undefined && t.due < today()))}
+        doneCount={myTasks.filter((t) => t.done).length}
+      />
     </div>
   )
 }
-
-function MetricCard({ title, value, note, trend, positive, icon: Icon, iconColor }: { title: string; value: string; note: string; trend: string; positive: boolean; icon: typeof LayoutDashboard; iconColor: string }) {
-  return <div className="rounded-xl border border-[#e9ebe7] bg-white p-4 sm:p-5">
-    <div className="flex items-start justify-between"><span className="text-xs font-medium text-[#858b81]">{title}</span><span className={`grid h-8 w-8 place-items-center rounded-lg ${iconColor}`}><Icon size={16} /></span></div>
-    <div className="mt-3 flex items-end justify-between gap-2"><span className="text-[26px] font-semibold leading-none tracking-[-0.04em]">{value}</span><span className={`mb-0.5 flex items-center gap-0.5 text-[10px] font-semibold ${positive ? 'text-emerald-700' : 'text-amber-700'}`}>{positive ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}{trend}</span></div>
-    <p className="mt-2 text-[10px] text-[#a0a59c]">{note}</p>
-  </div>
-}
-
-function ModulePanel({ module, role, items: suppliedItems, onGoOverview, onItemClick }: { module: Module; role: Role; items?: string[]; onGoOverview: () => void; onItemClick: (item: string) => void }) {
-  const Icon = navIcons[module]
-  const descriptions: Record<Module, string> = {
-    Overview: '', Projects: 'Browse project plans, owners, timelines, and delivery status.', 'My tasks': 'Review assigned work, due dates, and completion status.',
-    Team: 'Explore team members, roles, and current workload.', Calendar: 'A shared timeline for deadlines, milestones, and team events.',
-    Reports: 'Insights on project health, delivery, and team progress.', Budget: 'Budget allocations and spending across active projects.', Settings: 'Workspace preferences and access management.',
-  }
-  const items: Record<Module, string[]> = {
-    Overview: [], Projects: projects.map((item) => `${item.name} · ${item.status} · ${item.progress}% complete`),
-    'My tasks': tasks.map((item) => `${item.title} · ${item.project} · ${item.date}`),
-    Team: ['Alex Morgan · Workspace admin · 4 projects', 'Jordan Lee · Project manager · 3 projects', 'Sam Kim · Product designer · 2 projects', 'Taylor Chen · Finance · 4 projects'],
-    Calendar: ['Jun 24 · Design review · Website redesign', 'Jun 26 · Sprint planning · Mobile app launch', 'Jun 28 · Website v2 milestone', 'Jul 04 · Mobile app launch'],
-    Reports: ['Project health · 8 on track, 3 need attention', 'Tasks completed · 84 this month', 'Team velocity · 92% average sprint completion', 'Delivery trend · Up 8.2% from last month'],
-    Budget: ['Website redesign · $42,500 spent of $60,000', 'Mobile app launch · $31,800 spent of $50,000', 'Q3 brand campaign · $18,600 spent of $25,000', 'Total · $92,900 spent across active projects'],
-    Settings: ['People & roles', 'Workspace preferences', 'Notifications', 'Integrations'],
-  }
-  const visibleItems = suppliedItems ?? items[module]
-  return <section className="rounded-xl border border-[#e9ebe7] bg-white">
-    <div className="flex items-center gap-3 border-b border-[#eff0ed] px-5 py-5 sm:px-6"><span className="grid h-10 w-10 place-items-center rounded-xl bg-[#eef2eb] text-[#52664b]"><Icon size={18} /></span><div><h2 className="text-sm font-semibold">{module}</h2><p className="mt-1 text-xs text-[#92978f]">{descriptions[module]}</p></div></div>
-    <div className="divide-y divide-[#f0f1ee]">{visibleItems.map((item, index) => <div key={item} className="flex items-center gap-3 px-5 py-4 sm:px-6"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#f5f6f3] text-[10px] font-semibold text-[#858b81]">{String(index + 1).padStart(2, '0')}</span><span className="flex-1 text-xs font-medium text-[#555c52]">{item}</span><button onClick={() => onItemClick(item)} aria-label={`Open ${item}`} className="rounded-md p-1.5 text-[#a0a59c] hover:bg-[#f4f5f2]"><ArrowRight size={14} /></button></div>)}</div>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#eff0ed] bg-[#fafbf9] px-5 py-4 sm:px-6"><span className="text-[11px] text-[#92978f]">Viewing as {role}</span><button onClick={onGoOverview} className="flex items-center gap-1.5 text-[11px] font-semibold text-[#667960] hover:text-[#344538]">Back to overview<ArrowRight size={13} /></button></div>
-  </section>
-}
-
-export default App

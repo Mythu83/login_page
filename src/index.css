@@ -1,36 +1,78 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Anton&family=Roboto:wght@400;700;900&family=Prociono&display=swap');
 @import "tailwindcss";
 
-:root {
-  font-family: 'DM Sans', sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  font-optical-sizing: auto;
-  font-weight: 400;
-  background: #f7f6f2;
+@theme {
+  --font-sans: 'Roboto', sans-serif;
 }
 
-.font-serif {
-  font-family: 'DM Serif Display', Georgia, serif;
+@layer base {
+  :root {
+    color-scheme: dark;
+    accent-color: #FF98A2;
+    color: #EFEFEF;
+    background: #000;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+  }
+
+  h1,
+  h2 {
+    font-family: 'Anton', sans-serif;
+    font-weight: 400;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition: color 0.6s cubic-bezier(0.19, 1, 0.22, 1), background-color 0.6s cubic-bezier(0.19, 1, 0.22, 1);
+  }
+
+  :focus-visible {
+    outline: 2px solid #FF98A2;
+    outline-offset: 2px;
+  }
+
+  progress {
+    height: 4px;
+  }
 }
 
-* {
-  box-sizing: border-box;
+.wordmark {
+  font-family: 'Prociono', serif;
+  font-weight: 300;
+  line-height: 1;
+  color: #FF98A2;
 }
 
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
+/* Stars, then an ember glow limited to the lower third */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, #efefef 50%, transparent),
+    radial-gradient(1px 1px at 130px 80px, #8c8c8c 50%, transparent),
+    radial-gradient(1.5px 1.5px at 70px 160px, #efefef 50%, transparent),
+    radial-gradient(ellipse 80% 33% at 50% 100%, #301818, transparent);
+  background-size: 190px 210px, 230px 170px, 310px 290px, 100% 100%;
 }
 
-button, input {
-  font: inherit;
-}
-
-::selection {
-  background: #d6e0cb;
-  color: #26352c;
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }
