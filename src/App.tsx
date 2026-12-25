@@ -197,12 +197,45 @@ function AddTask({ projects, people, onAdd }: { projects: Project[]; people: str
     </details>
   )
 }
+function Register() {
+  const [form, setForm] = useState({ name: '', email: '', password: '' })
+  const [message, setMessage] = useState('')
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setMessage('Creating account…')
+    try {
+      const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      })
+      const body = await res.json()
+      if (res.ok) return setMessage(`Account created for ${body.email}.`)
+      setMessage(Array.isArray(body.detail) ? body.detail[0].msg : body.detail ?? 'Could not register.')
+    } catch {
+      setMessage('Cannot reach the server.')
+    }
+  }
+
+  return (
+    <details className={`${card} mt-4`}>
+      <summary className="cursor-pointer font-black uppercase">Create account</summary>
+      <form onSubmit={submit} className="mt-3 space-y-3">
+        <input required minLength={2} maxLength={50} placeholder="Name" aria-label="Name" className={field} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <input required type="email" placeholder="Email" aria-label="New email" className={field} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+        <input required type="password" minLength={8} placeholder="Password (8 or more)" aria-label="New password" className={field} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        <button className={button}>Register</button>
+        <p aria-live="polite">{message}</p>
+      </form>
+    </details>
+  )
+}
+
 export default function App() {
   const [user, setUser] = useState<(typeof users)[number] | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [otp, setOtp] = useState('')
-  const [step, setStep] = useState<'password' | 'otp'>('password')
   const [error, setError] = useState('')
   const [page, setPage] = useState('')
   const [projects, setProjects] = useState<Project[]>(load)
@@ -241,42 +274,50 @@ export default function App() {
   const update = (id: string, change: Partial<Project>, entry?: string) =>
     setProjects((list) => list.map((p) => p.id === id ? { ...p, ...change, changedOn: change.status ? today() : p.changedOn, log: entry ? [...p.log, `${new Date().toLocaleString()}: ${user?.name} ${entry}`] : p.log } : p))
 
-  function signIn(event: FormEvent) {
+  async function signIn(event: FormEvent) {
     event.preventDefault()
-    const found = users.find((u) => u.email === email.trim().toLowerCase())
-    if (!found || password !== 'northstar123') return setError('Wrong email or password.')
-    if (step === 'password') { setStep('otp'); return setError('') }
-    if (otp !== '123456') return setError('Wrong code. Use 123456.')
-    setUser(found)
-    setPage(pages[found.role][0])
     setError('')
+    const mail = email.trim().toLowerCase()
+    try {
+      let res = await fetch('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: mail, password }),
+      })
+      // Some FastAPI logins expect form data with "username"
+      if (res.status === 422) {
+        res = await fetch('/auth/login', {
+          method: 'POST',
+          body: new URLSearchParams({ username: mail, password }),
+        })
+      }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) return setError(`Login failed (${res.status}): ${JSON.stringify(data.detail ?? data)}`)
+      const account = data.user ?? data
+      setUser({ name: account.name ?? mail.split('@')[0], email: mail, role: 'Manager' })
+      setPage(pages.Manager[0])
+    } catch {
+      setError('Cannot reach the server.')
+    }
   }
 
   function signOut() {
-    setUser(null); setEmail(''); setPassword(''); setOtp(''); setStep('password'); setDrafts({}); setChoice('')
+    setUser(null); setEmail(''); setPassword(''); setError(''); setDrafts({}); setChoice('')
   }
 
   if (!user) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-transparent p-4">
         <div className="w-full max-w-sm">
-        <p className="wordmark text-center text-[clamp(4rem,20vw,9rem)]">northstar</p>
-        <form onSubmit={signIn} className={`${card} space-y-4`}>
-          <h1 className="text-2xl font-bold">Sign in to northstar</h1>
-          <input className={field} type="email" required placeholder="Email" aria-label="Email" value={email} onChange={(e) => { setEmail(e.target.value); setStep('password') }} />
-          <input className={field} type="password" required placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          {step === 'otp' && <input className={field} required placeholder="Code (123456)" aria-label="Code" value={otp} onChange={(e) => setOtp(e.target.value)} />}
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="w-full text-[#8C8C8C]">Demo: choose an account to fill it in</span>
-            {users.map((u) => (
-              <button type="button" key={u.email} className="rounded-full border border-[#EFEFEF]/25 px-3 py-1 hover:text-[#FF98A2]" onClick={() => { setEmail(u.email); setPassword('northstar123'); setStep('password'); setError('') }}>
-                {u.role === 'Member' ? u.name.split(' ')[0] : u.role}
-              </button>
-            ))}
-          </div>
-          {error && <p role="alert" className="text-[#FF98A2]">{error}</p>}
-          <button className={`${button} w-full`}>{step === 'otp' ? 'Verify' : 'Continue'}</button>
-        </form>
+          <p className="wordmark text-center text-[clamp(4rem,20vw,9rem)]">northstar</p>
+          <form onSubmit={signIn} className={`${card} space-y-4`}>
+            <h1 className="text-2xl font-bold">Sign in to northstar</h1>
+            <input className={field} type="email" required placeholder="Email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className={field} type="password" required placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            {error && <p role="alert" className="text-[#FF98A2]">{error}</p>}
+            <button className={`${button} w-full`}>Sign in</button>
+          </form>
+          <Register />
         </div>
       </main>
     )
